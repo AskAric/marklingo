@@ -1,0 +1,848 @@
+<!-- The whole documentation of marklingo in one file. It is made from the other files, so do not change it here. -->
+
+# marklingo
+
+> A TypeScript library that converts GitHub Flavored Markdown (GFM) for Jira: to wiki markup (REST API v2) or ADF (REST API v3), and back. What Jira cannot show stays as its Markdown, as plain text in the same place, and is reported in `warnings` as `unsupported`. What is converted but looks different is reported there as `approximated`. Each entry has a kind, a line, a source and a reason.
+
+This file has two parts: one for writing Markdown that will be shown in Jira, and one for writing code with the library. All pages in one file: [llms-full.txt](llms-full.txt).
+
+## Write Markdown for Jira
+
+These are safe: paragraphs, headings, bold, italics, strikethrough, inline code, code blocks, links with a full https address, bulleted, numbered and nested lists, quotes, tables, rules, images on a line of their own, and `<br>`.
+
+Avoid these. They are not converted, and the reader sees the Markdown:
+
+- A heading, quote, table or rule inside a quote or a list. Put it before or after.
+- A link without a full address, as in `[text](/page)` or `[text](#heading)`. Write `https://…` in full. `mailto:`, `ftp:`, `tel:` and `ssh:` work too.
+- An image inside a heading or a link. Put it on a line of its own.
+- Footnotes. Put the note where it belongs in the text.
+- HTML, apart from `<br>` and pairs of b, i, s, u, sub, sup and code.
+- Placeholders such as `<host>` in ordinary text. Put them in code: `` `<host>` ``.
+
+Avoid these as well if the text goes through REST API v2:
+
+- A numbered list that does not start at 1.
+- A paragraph after a nested list, in the same list item.
+- A code block whose first line is indented more than another line.
+- A list more than 20 levels deep.
+- A link with more than 50 brackets or vertical bars in its text.
+
+These are shown, but not in every detail:
+
+- Task lists: a task is a list item with ☐ or ☑. Nobody can tick it.
+- Column alignment in tables: all columns are aligned to the left.
+- Code blocks in a language that Jira does not know, such as mermaid: they have no colours, and nothing is drawn.
+- An image next to text: it gets a line of its own.
+- Bold or italic code: it is only code.
+- The title of a link or image, as in `[text](https://e.com/ "title")`: it is left out. Put it in the text.
+
+These are rules of GFM. They are easy to get wrong, above all in Chinese text, and they are not reported, because GitHub shows the same:
+
+- Do not end bold text with a punctuation mark if a letter follows. `**重点：**内容` is not bold, and the reader sees the asterisks. Write `**重点**：内容`.
+- Write an address between `<` and `>`: `<https://e.com/a>` always works. Without them, it goes on until the next space: in `https://e.com/a，然后重启` all of it is the address. In brackets, as in `[https://e.com/a]`, it is no link at all.
+- Do not start a line with a word in brackets and a colon, as in `[note]: stop` or `[注]: 请先停止`. It is the definition of a link and shows nothing.
+
+## Write code with the library
+
+Install it with `npm install marklingo`. See [Getting started](#getting-started) for where the result goes, and for what to do when something is `unsupported`. In short: the result is always good to send, because no text is lost. If you wrote the Markdown yourself, rewrite the parts that are `unsupported` and convert again.
+
+```ts
+import { markdownToWiki } from "marklingo";
+
+const { wiki, warnings } = markdownToWiki("# Done\n\n1. **Backup** first\n   > Takes an hour");
+console.log(wiki);
+if (warnings.length > 0) {
+  console.log("------");
+  console.log(warnings);
+}
+```
+
+Prints:
+
+```text
+h1. Done
+
+# *Backup* first
+\\
+> Takes an hour
+------
+[
+  {
+    kind: 'unsupported',
+    line: 4,
+    source: '> Takes an hour',
+    reason: 'Jira cannot show a quote in a list'
+  }
+]
+```
+
+From `"marklingo"`:
+
+```d.ts
+/** Reads Jira wiki markup with Atlassian's own parser, so it means what Jira shows. */
+export declare function wikiToAdf(wiki: string): {
+    adf: AdfDocument;
+    warnings: Warning[];
+};
+/** Converts GitHub Flavored Markdown to Jira wiki markup for REST v2, and checks the result by reading it back. `warnings` is empty only if Jira shows just what the Markdown means. */
+export declare function markdownToWiki(markdown: string, { newline }?: MarkdownOptions): {
+    wiki: string;
+    warnings: Difference[];
+};
+/** Converts Jira wiki markup, such as a comment read through REST v2, to GitHub Flavored Markdown, and checks the result by reading it back. */
+export declare function wikiToMarkdown(wiki: string): {
+    markdown: string;
+    warnings: Warning[];
+};
+/** Converts GitHub Flavored Markdown to ADF for REST v3, and checks the result: it is valid, and read back. `warnings` is empty only if Jira shows just what the Markdown means. */
+export declare function markdownToAdf(markdown: string, { newline }?: MarkdownOptions): {
+    adf: AdfDocument;
+    warnings: Difference[];
+};
+/** Converts ADF, such as a comment read through REST v3, to GitHub Flavored Markdown, and checks the result by reading it back. `warnings` has what Markdown cannot show; the text is kept. */
+export declare function adfToMarkdown(adf: AdfDocument): {
+    markdown: string;
+    warnings: Warning[];
+};
+export type AdfDocument = {
+    type: "doc";
+    version: 1;
+    content: AdfNode[];
+};
+export type AdfMark = {
+    type: string;
+    attrs?: Record<string, unknown>;
+};
+export type AdfNode = {
+    type: string;
+    attrs?: Record<string, unknown>;
+    content?: AdfNode[];
+    text?: string;
+    marks?: AdfMark[];
+};
+/** A part of the Markdown that Jira shows in another way. `source` is the Markdown of it. */
+export type Difference = Warning & {
+    /** Where it starts in the Markdown, counted from 1. */
+    line: number;
+};
+/** What a single newline inside a paragraph becomes. */
+export type Newline = "break" | "space";
+/** Something that is not the same in the result. */
+export type Warning = {
+    kind: WarningKind;
+    /** The part it is about. On the way back this is its text, the name of a file, or an address. */
+    source: string;
+    reason: string;
+};
+/**
+ * `approximated`: it is there in the closest form there is. `unsupported`: there is nothing like it. On the way to Jira it
+ * stands there as the Markdown it is, and on the way back only its text or its name is left.
+ */
+export type WarningKind = "unsupported" | "approximated";
+export type MarkdownOptions = {
+    /** What a single newline inside a paragraph becomes. GFM documents use a space, GitHub comments a line break. Default "break". */
+    newline?: Newline;
+};
+```
+
+From Jira to Markdown, `warnings` has the same two kinds, and the text is kept:
+
+- `approximated`: it is there in the closest form there is. A panel is a quote, a mention is text, a colour is gone, and a list in a cell is lines with `<br>`.
+- `unsupported`: only its text or its name is left, as for an attached file, a macro, or a link without a full address.
+
+Every function throws a `TypeError` if its Markdown or wiki markup is not a string, or if `newline` is something else than `"break"` or `"space"`.
+
+## Pages
+
+- [Getting started](#getting-started): install, convert, and what to do with the result. The library never connects to Jira. In the repository it is docs/getting-started.md.
+- [Correctness](#correctness): why an empty list of warnings can be relied on. In the repository it is docs/correctness.md.
+- [Compatibility: Markdown to Jira](#markdown-to-jira): what Jira shows for each feature of Markdown. In the repository it is docs/compatibility/markdown-to-jira.md.
+- [Compatibility: Jira to Markdown](#jira-to-markdown): what Markdown cannot hold of a Jira comment. In the repository it is docs/compatibility/jira-to-markdown.md.
+- [Scope and limits](#scope-and-limits): what is supported, what is not checked, and what nobody has tried yet. In the repository it is docs/scope-and-limits.md.
+
+# Getting started
+
+## Install
+
+```sh
+npm install marklingo
+```
+
+You need Node 24 or later.
+
+## Convert
+
+```ts
+import { markdownToWiki } from "marklingo";
+
+const { wiki, warnings } = markdownToWiki("> # Restart\n\n- [ ] Take a backup");
+console.log(wiki);
+if (warnings.length > 0) {
+  console.log("------");
+  console.log(warnings);
+}
+```
+
+Prints:
+
+```text
+{quote}
+\# Restart
+{quote}
+
+* ☐ Take a backup
+------
+[
+  {
+    kind: 'unsupported',
+    line: 1,
+    source: '# Restart',
+    reason: 'Jira cannot show this heading in a quote'
+  },
+  {
+    kind: 'approximated',
+    line: 3,
+    source: '- [ ] Take a backup',
+    reason: 'This library writes a checkbox as the sign ☑ or ☐'
+  }
+]
+```
+
+For REST v3, use `markdownToAdf`. It gives you `adf`, an object, in place of `wiki`, a string.
+
+## Read the warnings
+
+An empty list means that Jira shows what the Markdown means. Otherwise, each entry has a `kind`:
+
+- `approximated`: it is converted, but a detail is different. You can nearly always send it.
+- `unsupported`: Jira cannot show it, so it is there as you wrote it. No text is lost, so you can send this, too.
+
+If you want it to look right, an AI can rewrite the parts that are `unsupported`. This makes the question for it:
+
+```ts
+import { markdownToWiki } from "marklingo";
+
+const { warnings } = markdownToWiki("> # Restart\n>\n> Then wait.");
+const problems = warnings
+  .filter(({ kind }) => kind === "unsupported")
+  .map(({ line, reason }) => `Line ${line}: ${reason}.`);
+if (problems.length > 0) console.log(`Write these parts of the Markdown in another way:\n${problems.join("\n")}`);
+```
+
+Prints:
+
+```text
+Write these parts of the Markdown in another way:
+Line 1: Jira cannot show this heading in a quote.
+```
+
+Then convert the answer again. [llms.txt](/llms.txt) helps an AI to get it right the first time.
+
+[Compatibility](#markdown-to-jira) has everything that can be in this list.
+
+## Put the result into a comment
+
+marklingo only converts. It never connects to Jira. Send the result with your own code, or with the Jira client that you
+already use. It goes into `body`:
+
+| Atlassian's documentation | `body` |
+| --- | --- |
+| [Add a comment, REST API v2](https://developer.atlassian.com/cloud/jira/platform/rest/v2/api-group-issue-comments/#api-rest-api-2-issue-issueidorkey-comment-post) | `wiki`, from `markdownToWiki` |
+| [Add a comment, REST API v3](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-comments/#api-rest-api-3-issue-issueidorkey-comment-post) | `adf`, from `markdownToAdf` |
+
+Two things to look out for:
+
+- Jira has a limit for the length, and marklingo [does not check it](#what-marklingo-does-not-check).
+- Markdown that shows nothing, such as only an HTML comment, gives an empty `wiki`. Then there is nothing to send.
+
+## Turn a comment into Markdown
+
+Pass the `body` of a comment to `wikiToMarkdown` if it comes from REST v2, and to `adfToMarkdown` if it comes from REST v3.
+
+`warnings` has what Markdown cannot show, with the same two kinds as above:
+
+```ts
+import { wikiToMarkdown } from "marklingo";
+
+const { markdown, warnings } = wikiToMarkdown("{color:red}Stop{color} *before* you read [^error.log]");
+console.log(markdown);
+if (warnings.length > 0) {
+  console.log("------");
+  console.log(warnings);
+}
+```
+
+Prints:
+
+```text
+Stop **before** you read
+
+\[error.log]
+------
+[
+  {
+    kind: 'approximated',
+    source: 'Stop',
+    reason: 'Markdown cannot show the colour of a text'
+  },
+  {
+    kind: 'unsupported',
+    source: 'error.log',
+    reason: 'Markdown cannot show an attached file'
+  }
+]
+```
+
+`source` is the part of the comment that it is about. There is no `line`.
+[Jira to Markdown](#jira-to-markdown) has everything that can be in this list.
+
+The Markdown may have references such as `&#x5185;` in it. They keep bold working before a letter, as in
+`**重点：**&#x5185;容`.
+
+# Correctness
+
+marklingo converts in four directions. We test each one offline, without Jira. Only a part has been tested online, on a
+Jira site.
+
+| Direction | Checked at every call | Offline tests | Online tests |
+| --- | --- | --- | --- |
+| [Markdown to wiki markup](#markdown-to-wiki-markup) | Yes | 747,000 inputs | 143 examples |
+| [Markdown to ADF](#markdown-to-adf) | Yes | The same 747,000 | Not yet |
+| [Wiki markup to Markdown](#wiki-markup-to-markdown) | Yes | 46,000 inputs | Only how Jira reads wiki markup |
+| [ADF to Markdown](#adf-to-markdown) | Yes | 96,000 inputs | Not yet |
+
+The offline tests are two commands. `npm test` takes seconds, and runs after every change. `npm run verify` is slow, and
+runs before every release. It does not pick its inputs: it tries every one up to a size.
+
+## Markdown to wiki markup
+
+This is `markdownToWiki`, for REST v2.
+
+**Offline**
+
+1. **At every call**, Atlassian's own parser reads the result back, and marklingo compares it with your Markdown. See
+   [the four steps](#the-four-steps-of-a-call).
+2. **`npm test`** compares the wiki markup of many examples letter by letter. Then it tries 20,000 random texts.
+3. **`npm run verify`** converts 747,000 inputs. A second comparison, written in another way, looks at each result. If
+   something is different, there has to be a warning. If nothing is, there must be none.
+4. **There and back:** it also converts 7,000 inputs to wiki markup and back to Markdown. Where there was no warning, GitHub's own
+   parser has to read the same in both ends.
+
+**Online**
+
+1. We posted 143 examples of wiki markup to a Jira Cloud site through REST v2, in December 2026.
+2. We asked the same site through REST v3 what it shows.
+3. We compared that with what Atlassian's parser says. 142 are the same. In the other one, Jira has an empty line more.
+4. The answers of Jira are in `test/live.json`. `npm test` compares them again each time, without Jira.
+
+So the parser can stand for Jira in the offline tests. Some spellings were not among the 143:
+[Scope and limits](#what-was-tested-online) lists them.
+
+## Markdown to ADF
+
+This is `markdownToAdf`, for REST v3.
+
+**Offline**
+
+1. **At every call**, the document model of Atlassian's editor says whether the ADF is valid. Then marklingo compares it with
+   your Markdown.
+2. **`npm test`** does the same as for wiki markup, with 20,000 random texts of its own.
+3. **`npm run verify`** converts the same 747,000 inputs, with the same second comparison.
+4. **There and back:** the same 7,000 inputs go to ADF and back.
+
+**Online**
+
+Not tried yet. This is the weakest place: Atlassian's code says that the ADF is valid, but only our code says what it means.
+
+## Wiki markup to Markdown
+
+This is `wikiToMarkdown`. Atlassian's parser reads the comment, and our code writes the Markdown.
+
+**Offline**
+
+1. **At every call**, marklingo reads the Markdown back and compares it with the comment. See
+   [the way back](#the-way-back).
+2. **`npm test`** compares the Markdown and the warnings of many examples letter by letter.
+3. **`npm run verify`** converts 46,000 pieces of wiki markup. The Markdown has to mean what Jira shows. What is missing has to be
+   in `warnings`, and nothing else. For `{color:red}Stop{color}`, that is the text `Stop` and a warning about the colour.
+4. **There and back:** this is the second half of the 7,000 inputs above.
+
+**Online**
+
+The 143 examples show that Atlassian's parser reads wiki markup as Jira does. That is the first half of this direction. The
+second half, writing the Markdown, needs no Jira.
+
+## ADF to Markdown
+
+This is `adfToMarkdown`.
+
+**Offline**
+
+1. **At every call**, marklingo does the same as for wiki markup.
+2. **`npm test`** has an example for each part of a document that Jira can have, such as a panel, a mention or a task.
+3. **`npm run verify`** converts 96,000 documents. The rule is the same as for wiki markup. GitHub's own parser also has to see the same
+   bold, italic and struck text as ours.
+4. **There and back:** this is the second half of the 7,000 inputs above.
+
+**Online**
+
+Not tried yet. We made the documents for the tests ourselves. A comment that people wrote in Jira can have something in it that we
+did not think of. Then you get its text, and a warning.
+
+## The four steps of a call
+
+`markdownToWiki` and `markdownToAdf` do not trust their own result. It goes through four steps before you get it.
+
+Take `> # Later`, a heading in a quote:
+
+| Step | Who does it | What comes out |
+| --- | --- | --- |
+| 1. Convert | Our code | `h1. Later` in a `{quote}`. This looks right. |
+| 2. Read back | Atlassian's parser | **LATER**. This is bold text in capitals, and no heading. |
+| 3. Compare | Our code | You wrote a heading, and Jira shows bold text. That is different. |
+
+So marklingo leaves the heading as you typed it, and checks again. Now Jira shows `# Later` in a quote, and `warnings` says:
+"Jira cannot show this heading in a quote".
+
+Without steps 2 and 3, nobody would have noticed.
+
+**1. Convert.** This is our own code, so it can have mistakes. The other steps are there to find them.
+
+**2. Read back.** [Atlassian's own parser](https://unpkg.com/@atlaskit/editor-wikimarkup-transformer/README.md) reads the wiki
+markup and says what Jira finds in it. ADF needs no reading: the document model of Atlassian's editor says whether it is valid.
+
+**3. Compare.** `Buy **apples**` is "Buy", then "apples" in bold. Does Jira show the same? If not, marklingo looks for the
+smallest part that is wrong. That part stays as you wrote it, and everything is checked again. In
+`Read **this** and [the setup](/docs/setup.md)`, only the link stays as Markdown. The bold text is still bold.
+
+**4. Look again.** Step 3 trusts our parser. If the parser skips a word, both sides of step 3 miss it, and look the
+same. So step 4 goes back to the text you passed in. It looks for every letter, every number and every sign such as `，` or 😀
+in what Jira shows. If one is missing, all of the Markdown is sent as it is. We know of no text for which this happens.
+
+### The way back
+
+`wikiToMarkdown` and `adfToMarkdown` go through the same four steps. Take a comment with the text `1. Stop`, which is no list
+in Jira:
+
+| Step | Who does it | What comes out |
+| --- | --- | --- |
+| 1. Convert | Our code | `1\. Stop`. Without the backslash, it would be a list. |
+| 2. Read back | Our parser for GFM | The text "1. Stop" |
+| 3. Compare | Our code | It is a text in Jira, too. That is the same. |
+| 4. Look again | Our code | Every letter, number and sign of the comment is there. |
+
+If a paragraph goes wrong, you get only its text, without formatting, and a warning. The rest of the comment is not touched.
+
+Here, our own parser reads what our own code wrote. So `npm run verify` compares this parser with GitHub's own.
+
+## What if marklingo has a mistake?
+
+We made four mistakes on purpose, to see what happens:
+
+| The mistake | Who notices | What you get |
+| --- | --- | --- |
+| The converter forgets the bold in `Buy **apples**` | Step 3 | `Buy **apples**`, as you typed it |
+| The parser skips the last paragraph | Step 4. Step 3 cannot see it. | All of the Markdown, as you typed it |
+| The way back forgets the bold in `Buy *apples*` | Step 3 | `Buy apples`, as text |
+| The way back loses a word next to a mention | Step 4 | The whole comment as text |
+
+Each time no text is lost, and there is a warning.
+
+## Why it works this way
+
+**There is no list of what Jira cannot do.** Such a list is never complete, and what is missing in it gets lost in silence.
+marklingo has the opposite: a list of the few differences that are fine, such as ☑ for a checkbox. It has 13 entries for v2, and
+5 of them count for v3 (`TOLERANCES` in `src/validator/blocks.ts`). Everything else is reported, also what nobody has thought
+of. If we forget something, you get a warning too many, and not one too few.
+
+**Somebody else reads our writing.** If our own code read the result back, it would make the same mistake twice, and find
+nothing.
+
+**The two sides never meet before the end.** What you meant comes straight from your Markdown, and not from the result of
+step 1. Otherwise a mistake in step 1 would be on both sides.
+
+**An empty list of warnings cannot be faked.** It is a promise, so no code can simply write `[]`. It takes a `Proof`, and only
+the comparison can make one. Anything else does not compile (`src/converter/report.ts`).
+
+## How the checks are tested
+
+A check that never finds anything looks just like one that works. So `npm run verify` tests the checks, too:
+
+| What we do | What has to happen |
+| --- | --- |
+| Break the parser and the comparison on purpose, in one place after the other | A test notices, each time |
+| Compare a second time, with code that is written in another way | Both come to the same answer |
+| Convert Markdown to Jira's format and all the way back | GitHub's own parser reads the same in both ends |
+| Read the Markdown with GitHub's own parser | It means the same as for ours |
+
+With the last one, `npm run verify` has about 2.2 million inputs in all.
+
+Why a second comparison, if there is the way back? The way back only looks at documents without a warning, because the others do
+not come back the same. If step 3 found fault with everything, every document would have a warning, and the way back would
+have nothing to look at. The second comparison notices that.
+
+## What is not guaranteed
+
+This is not a proof. Atlassian's parser stands for Jira, and nobody can try every text there is.
+[Scope and limits](#scope-and-limits) says what has not been tried yet.
+
+The way back has a weaker place. Take a paragraph with a red word and a bold word. The colour is in `warnings`. Then a call only
+checks that all of the text is there, but not that the other word is still bold. `npm run verify` checks that, too.
+
+# Markdown to Jira
+
+Find what you write, and see what becomes of it in Jira. v2 and v3 are the two versions of Jira's REST API: v2 takes
+[wiki markup](https://jira.atlassian.com/secure/WikiRendererHelpAction.jspa?section=all), and v3 takes
+[ADF](https://developer.atlassian.com/cloud/jira/platform/apis/document/structure/).
+
+| | Your team sees | In `warnings` |
+| --- | --- | --- |
+| ✓ | The same as on GitHub | Nothing |
+| ≈ | Nearly the same. A detail is different. | `approximated` |
+| ✗ | The Markdown, just as you typed it | `unsupported` |
+
+The last column of each table shows the comment where it is not ✓. If only v2 is not ✓, that is the comment in v2.
+*What is different, or what to write instead, is in italics.*
+
+## Works in v2 and v3
+
+- Paragraphs and line breaks
+- Headings
+- Bold, italics, strikethrough
+- Bulleted, numbered and nested lists
+- Quotes
+- Tables
+- Code in a line
+- Code blocks
+- Links and bare addresses
+- Image on a line of its own
+- Rules
+- Line breaks written as HTML: `<br>`
+- Pairs of simple HTML tags: `H<sub>2</sub>O`. [These tags](#html-tags) work.
+- HTML comments and unused link definitions: they show nothing
+
+Everything else is in the tables below.
+
+## Lists
+
+| You write (Markdown) | v2 | v3 | Your team sees (Jira comment) |
+| --- | --- | --- | --- |
+| Task lists<br />`- [x] Stop the job` | ≈ | ≈ | ☑ Stop the job<br />*Nobody can tick it.* |
+| Numbered list that starts late<br />`3. Restart` | ✗ | ✓ | `3. Restart`<br />*Start the list at 1.* |
+| Numbered list that goes on after other text<br />`1. Stop`<br /><br />`Wait.`<br /><br />`2. Start` | ≈ | ✓ | 1. Stop<br />&nbsp;&nbsp;&nbsp;Wait.<br />2. Start<br />*The text between belongs to the first step, so the numbers stay right.* |
+| Paragraph after a nested list<br />`- Stop`<br />`  - Job A`<br /><br />`  Then wait.` | ✗ | ✓ | `- Stop`<br />`  - Job A`<br />`  Then wait.`<br />*Put the paragraph before the nested list.* |
+| List more than 20 levels deep | ✗ | ✓ | The Markdown<br />*Use fewer levels.* |
+
+## Inside a quote or a list
+
+In Jira, a [quote](https://developer.atlassian.com/cloud/jira/platform/apis/document/nodes/blockquote/) and a
+[list item](https://developer.atlassian.com/cloud/jira/platform/apis/document/nodes/listItem/) can only hold paragraphs,
+lists, code blocks and images. So these stay as you typed them, inside the quote or the list:
+
+| You write (Markdown) | v2 | v3 | Your team sees (Jira comment) |
+| --- | --- | --- | --- |
+| Heading in a quote or list<br />`> # Restart` | ✗ | ✗ | `# Restart`<br />*Use bold text, or put the heading before the quote.* |
+| Quote in a quote or list<br />`- > It is slow.` | ✗ | ✗ | `> It is slow.`<br />*Put the quote after the list.* |
+| Table in a quote or list<br />`> \| Job \| Time \|`<br />`> \| --- \| --- \|`<br />`> \| A \| 12 \|` | ✗ | ✗ | `\| Job \| Time \|`<br />`\| --- \| --- \|`<br />`\| A \| 12 \|`<br />*Put the table after the quote.* |
+| Rule in a quote or list<br />`> ---` | ✗ | ✗ | `---`<br />*Leave it out, or put it after the quote.* |
+
+## Links
+
+| You write (Markdown) | v2 | v3 | Your team sees (Jira comment) |
+| --- | --- | --- | --- |
+| Link without a full address<br />`[Setup](/docs/setup.md)` | ✗ | ✗ | `[Setup](/docs/setup.md)`<br />*Write the full address: `https://…`* |
+| Title of a link or image<br />`[Setup](https://example.com/ "Read me")` | ≈ | ≈ | [Setup](https://example.com/)<br />*The title is left out.* |
+| Code in a link<br />``[`backup`](https://example.com/)`` | ≈ | ✓ | [backup](https://example.com/)<br />*The code is ordinary text.* |
+| Brackets or vertical bar in the text of a link<br />`[[BUG-1] Slow](https://example.com/)` | ≈ | ✓ | \[[BUG-1](https://example.com/)\] [Slow](https://example.com/)<br />*The brackets are not part of the link.* |
+| Address with an underscore in the host name<br />`http://my_host/a` | ≈ | ✓ | [http://my_host/a](http://my_host/a)<br />*It is a link. On GitHub it is not.* |
+
+## Images
+
+| You write (Markdown) | v2 | v3 | Your team sees (Jira comment) |
+| --- | --- | --- | --- |
+| Image next to text<br />`Before ![CPU](https://e.com/a.png) after` | ≈ | ≈ | Before<br />(image: CPU)<br />after<br />*The image gets a line of its own.* |
+| Image in a heading or link<br />`# Result ![CPU](https://e.com/a.png)` | ✗ | ✗ | Result `![CPU](https://e.com/a.png)`<br />*Put the image on a line of its own.* |
+| Signs in the description of an image<br />`![CPU, 5 min](https://e.com/a.png)` | ≈ | ✓ | (image: CPU 5 min)<br />*`,` and other signs are left out of the description.* |
+
+## Bold text and code
+
+| You write (Markdown) | v2 | v3 | Your team sees (Jira comment) |
+| --- | --- | --- | --- |
+| Bold, italic or struck code<br />``**Run `backup` first**`` | ≈ | ≈ | **Run** `backup` **first**<br />*The code is only code, and not bold.* |
+| Symbols in bold, italics, strikethrough<br />`**Size * 2**` | ≈ | ✓ | **Size** \* **2**<br />*The sign is there, but it is not bold.* |
+| Backslash before a symbol in code<br />`` `a\*b` `` | ≈ | ✓ | `a`\\`*b`<br />*The backslash is ordinary text between two pieces of code.* |
+
+## Code blocks
+
+| You write (Markdown) | v2 | v3 | Your team sees (Jira comment) |
+| --- | --- | --- | --- |
+| Language of a code block that Jira does not know<br />```` ```mermaid ````<br />`A --> B`<br />```` ``` ```` | ≈ | ✓ | `A --> B`<br />*The code has no colours.* |
+| Empty lines around the code in a code block<br />```` ``` ````<br /><br />`stop`<br /><br />```` ``` ```` | ≈ | ✓ | `stop`<br />*The empty lines are left out.* |
+| Code block with all lines indented<br />```` ``` ````<br />`  if a:`<br />`    b`<br />```` ``` ```` | ≈ | ✓ | `if a:`<br />`  b`<br />*The spaces that all lines share are left out.* |
+| Code block with an indented first line<br />```` ``` ````<br />`  stop`<br />`start`<br />```` ``` ```` | ✗ | ✓ | ```` ``` ````<br />`  stop`<br />`start`<br />```` ``` ````<br />*Begin with a line that is not indented.* |
+
+## Tables
+
+| You write (Markdown) | v2 | v3 | Your team sees (Jira comment) |
+| --- | --- | --- | --- |
+| Column alignment<br />`\| Job \| Time \|`<br />`\| --- \| ---: \|`<br />`\| A \| 12 \|` | ≈ | ≈ | The numbers on the left<br />*Jira gets no alignment.* |
+| Vertical bar in code in a table<br />`` `ps \| wc` `` | ≈ | ✓ | `ps` \| `wc`<br />*The bar is ordinary text between two pieces of code.* |
+| Table with more than 524,288 missing cells | ✗ | ✗ | The Markdown<br />*Use a smaller table. GitHub stops at the same number.* |
+
+## Footnotes and HTML
+
+| You write (Markdown) | v2 | v3 | Your team sees (Jira comment) |
+| --- | --- | --- | --- |
+| Footnotes<br />`Done[^1]`<br /><br />`[^1]: In staging.` | ✗ | ✗ | `Done[^1]`<br />`[^1]: In staging.`<br />*Put the note into the text.* |
+| Collapsed sections<br />`<details>` | ✗ | ✗ | `<details>`<br />*Use a heading.* |
+| Other HTML and placeholders<br />`ping <host>` | ✗ | ✗ | `ping <host>`<br />*Use code: `` `ping <host>` ``* |
+
+### HTML tags
+
+These work in pairs, without attributes, and inside one text:
+
+| Tags | In Jira |
+| --- | --- |
+| `<b>`, `<strong>` | Bold |
+| `<i>`, `<em>` | Italics |
+| `<s>`, `<del>`, `<strike>` | Strikethrough |
+| `<u>`, `<ins>` | Underline |
+| `<sub>`, `<sup>` | Subscript, superscript |
+| `<code>`, `<kbd>`, `<samp>`, `<tt>` | Code |
+
+## Easy to get wrong
+
+These are rules of Markdown. Jira shows the same as GitHub, so there is no warning.
+
+| You write | You get | Write this instead |
+| --- | --- | --- |
+| `**重点：**内容` | The asterisks. Bold cannot end between a punctuation mark and a letter. | `**重点**：内容` |
+| `https://e.com/a，然后重启` | A link to all of it. An address ends at a space. | `<https://e.com/a>，然后重启` |
+| `[https://e.com/a]` | No link. | `<https://e.com/a>` |
+| `[注]: 请先停止写入` | Nothing. This is the definition of a link. | `注：请先停止写入` |
+
+- **A single newline** is a line break, as in comments on GitHub. With `{ newline: "space" }` it is a space, as in files on
+  GitHub.
+- **A row of a table with more cells than the header** loses the cells that are too many.
+
+# Jira to Markdown
+
+Find what is in the Jira comment, and see what becomes of it in Markdown. This is the same for
+`wikiToMarkdown` and `adfToMarkdown`. The signs are those of [Markdown to Jira](#markdown-to-jira):
+
+| | You get | In `warnings` |
+| --- | --- | --- |
+| ✓ | The same in Markdown | Nothing |
+| ≈ | Nearly the same. A detail is different. | `approximated` |
+| ✗ | Only its text or its name | `unsupported` |
+
+## Works
+
+- Paragraphs and line breaks
+- Headings
+- Bold, italics, strikethrough
+- Underline, subscript and superscript, as `<u>`, `<sub>` and `<sup>`
+- Bulleted, numbered and nested lists
+- Tasks, as `- [x]`
+- Quotes
+- Tables with a header
+- Code in a line, and code blocks
+- Links with a full address
+- Images on the web
+- Rules
+- Emoji
+
+Everything else is in the tables below.
+
+## Text
+
+| In the Jira comment | | You get (Markdown) |
+| --- | --- | --- |
+| Colour of a text, or behind it | ≈ | The text |
+| Alignment or indentation of a paragraph | ≈ | The paragraph |
+| Remark on a part of a text | ≈ | The text |
+| Mention of a person | ≈ | `@Ann`, as text. It may be only a number. |
+| Date | ≈ | `2025-12-24` |
+| Status | ≈ | Its text, such as `Done` |
+| Icon in another colour | ≈ | The emoji in its usual colour, such as ⭐ |
+| Icon that is no emoji | ✗ | Its name, such as `:bufo:` |
+
+## Links, images and files
+
+| In the Jira comment | | You get (Markdown) |
+| --- | --- | --- |
+| Link without a full address | ✗ | Its text |
+| Address that is no link in Jira | ≈ | A link: `<https://e.com/a>` |
+| Title of a link | ≈ | The link |
+| Card for a link | ≈ | A link |
+| Size, place and border of an image | ≈ | The image |
+| Caption of an image | ≈ | A paragraph after it |
+| Attached file or image | ✗ | Its name: `\[error.log]` |
+
+## Blocks
+
+| In the Jira comment | | You get (Markdown) |
+| --- | --- | --- |
+| Panel | ≈ | A quote |
+| Collapsed section | ≈ | Its title, and what is in it |
+| Text in columns | ≈ | One column after the other |
+| Decisions | ≈ | A bulleted list |
+| Task without a text | ≈ | The sign ☑ or ☐ |
+| Task in a panel, and an open task with `[x]` in its text | ≈ | The sign ☑ or ☐ |
+| Numbered list that starts at more than nine digits | ≈ | A list that starts at 1 |
+| Wrapped lines of a code block | ≈ | The code block |
+| Macro, and everything else | ✗ | The text in it, if there is any |
+| Thousands of blocks in each other | ✗ | The text of the comment, without any formatting |
+
+## Tables
+
+A table in GFM always has a header, and each cell is one line.
+
+| In the Jira comment | | You get (Markdown) |
+| --- | --- | --- |
+| Table without a header | ≈ | A table with an empty header |
+| Ordinary cell in the first row, next to a header | ≈ | A header |
+| Header in another row than the first | ≈ | Bold text |
+| Merged cells | ≈ | One cell with the text, and empty ones |
+| Width, colour and numbers in a table | ≈ | The table |
+| List, code block, quote or heading in a cell | ≈ | `• fast<br>• safe` |
+| Rule in a cell | ✗ | Nothing |
+| Code in a cell with a backslash before a vertical bar | ≈ | Ordinary text |
+
+## What marklingo cannot see in v2
+
+marklingo only knows what Atlassian's parser finds. That parser skips the tip of a link, the place of an image, the
+numbers of lines in code, and anchors, so there is no warning of them. It reads `{code}` without a language as Java.
+
+# Scope and limits
+
+What marklingo supports, what Jira cannot show, and what nobody has tried yet.
+
+[Compatibility](#markdown-to-jira) lists every feature of Markdown, and what Jira shows for it.
+
+## What is supported
+
+- **Markdown** is GitHub Flavored Markdown (GFM), as GitHub's own parser reads it:
+  [cmark-gfm](https://github.com/github/cmark-gfm) 0.29.0.gfm.14, with tables, strikethrough, autolinks, task lists and
+  footnotes.
+- **Jira** is [REST v2](https://developer.atlassian.com/cloud/jira/platform/rest/v2/intro/#version) with
+  [wiki markup](https://jira.atlassian.com/secure/WikiRendererHelpAction.jspa?section=all), and
+  [REST v3](https://developer.atlassian.com/cloud/jira/platform/rest/v3/intro/#version) with
+  [ADF](https://developer.atlassian.com/cloud/jira/platform/apis/document/structure/). Both work in both directions.
+
+## What Jira cannot show
+
+Jira cannot show some parts of GFM, such as footnotes, a heading in a quote, or HTML apart from `<br>` and
+[pairs of simple tags](#html-tags). They stay as you wrote them, and are reported.
+[Compatibility](#markdown-to-jira) says what to write instead.
+
+## What marklingo does not check
+
+- **The length.** A comment in Jira Cloud can have
+  [32,767 characters](https://support.atlassian.com/atlassian-cloud/kb/commentbodycharacterlimitexceededexception-no-message-or-the-entered-text-is-too-long-it-exceeds-the-allowed-limit-of-32-767-characters-error-message-in-jcma/).
+  marklingo does not count them. In text fields with ADF, [all of the JSON counts](https://jira.atlassian.com/browse/JRACLOUD-95408),
+  and [more than 1 MB](https://jira.atlassian.com/browse/JRACLOUD-98152) is refused. In v2, a live site took 65,334 characters
+  of wiki markup that showed 32,667.
+- **Issue keys.** Jira turns the key of an issue, such as `KEY-1`, into a link to it. Atlassian describes this for
+  [Jira Data Center](https://support.atlassian.com/jira/kb/how-to-disable-jira-issue-key-being-converted-to-issue-link-when-used-in-comments-descriptions/)
+  and for [Jira Cloud](https://jira.atlassian.com/browse/JRACLOUD-37224). There is no warning of it.
+- **Who loads an image.** We found nothing from Atlassian about this. It may be every reader's browser. Then whoever runs the address of the image can see that somebody
+  opened the ticket. Keep this in mind for text you did not write.
+
+## What is not reported
+
+What nobody can see, or what means the same, has no warning:
+
+- Several spaces that count as one, and spaces at the edge of a line.
+- A line break at the end of a paragraph, or next to an image.
+- A paragraph, heading or quote with nothing in it.
+- An empty line in a list item: before its second paragraph, or before a nested list that it starts with.
+- Another name for the same language, such as `shell` for `sh`.
+- Bold text in the first row of a table, which is bold already.
+- Another spelling of the same address, such as `%5C` for a backslash.
+
+## What ADF could do
+
+ADF can hold more than marklingo writes. Atlassian documents [collapsed sections](https://developer.atlassian.com/cloud/jira/platform/apis/document/nodes/expand/),
+[links on images](https://developer.atlassian.com/cloud/jira/platform/apis/document/nodes/media/) and
+[centered text](https://developer.atlassian.com/cloud/jira/platform/apis/document/structure/) for Jira. Tasks are not in its
+list. marklingo uses none of them yet, because we have not tried them in a Jira comment. If Jira refused one, the whole comment
+would be lost.
+
+## What was tested online
+
+marklingo never connects to your Jira. It relies on code from Atlassian, and we compared that with a real Jira:
+
+- **v2:** [the parser that Atlassian publishes](https://unpkg.com/@atlaskit/editor-wikimarkup-transformer/README.md). We posted
+  143 examples to a live Jira Cloud site in December 2026, and it agreed on 142. In the other one, a list item that starts
+  with a nested list, Jira has an empty line more. Jira Data Center was not tried.
+- **v3:** the document model of Atlassian's editor, which says if ADF is valid. No comment has been posted through v3 yet.
+  Images need a try most of all: marklingo writes them as `external`, which is in
+  [Atlassian's general documentation](https://developer.atlassian.com/platform/framework/adf-builder/reference/nodes/media/),
+  but not in [the one for Jira](https://developer.atlassian.com/cloud/jira/platform/apis/document/nodes/media/).
+
+These spellings are only tested with the parser. No live Jira comment has used
+them yet:
+
+- An empty line in a paragraph or list item
+- An empty line at the start of a paragraph
+- A line break in a heading
+- A line break after code in a list item
+- Two empty lines after a list, table or rule
+- An item that starts with a nested list
+- A list in a list of its own kind
+- A numbered list in another
+- Headings below the second level
+- Code in a language other than SQL and shell
+- Code that has `{noformat}` in it
+- Brackets in code
+- A vertical bar in a table, or a backslash before a symbol
+- A network path outside of code
+- A space that does not break, in a text
+- The wide space of Chinese text
+- Words in brackets in bold
+- Underline inside a word
+- Subscript
+- Superscript
+- Formatting in the text of a link
+- A link split at brackets
+- An address that is not on the web
+- A mail address
+- An address that is not to be a link
+- A bracket in a table cell, with one that ends it in a later cell
+- The same in code
+- An exclamation mark in a table cell, with another in a later cell
+- The name of a macro high up
+- Markdown left as it is, with many signs in a row
+- An image
+
+## Rare cases that read differently on GitHub
+
+marklingo has to read Markdown as [cmark-gfm](https://github.com/github/cmark-gfm) does, the parser of GitHub.
+`npm run verify` compares the two. They differ in these places, and there is no warning of them. All of them are rare.
+
+| In the Markdown | GitHub | marklingo |
+| --- | --- | --- |
+| Two backslashes before a vertical bar in a table | The bar is text in the cell | The bar ends the cell |
+| The first row of a table right under a paragraph, indented by 4 spaces or more | A table | Text |
+| A table right after a table in a quote or list | A table | Text |
+| The definition of a link right above a table | Text. The link does not work. | A definition |
+| The definition of a link right above a line of dashes | A definition, and the dashes are text | A definition and a rule |
+| The definition of a link in a quote, and another definition under it without `>` | The second one is text | Two definitions |
+| A row of a table that is only a vertical bar | The table ends before it | An empty row |
+| An HTML tag alone in the line after a paragraph, right above the dashes of a table | A table | HTML |
+| Several lines of indented code right after a quote or list that does not end in a paragraph | One code block | Two code blocks |
+| An empty list item, then a line of only spaces, then an indented paragraph | The paragraph is in the item | The paragraph is after the list |
+| A code block in a list or quote, with its fence indented by a tab | A space more at the start of each line, if it is indented by a tab | The line without that space |
+| Two spaces after a tab at the end of a line, with `{ newline: "space" }` | A line break | A space |
+| A task without text, then an empty line, then an indented paragraph | The paragraph is after the list | The paragraph is in the task |
+| A line that would be a task, right after a quote in a list item, indented by 4 spaces or more | The item around the quote is a task | An ordinary item |
+| Code after backticks that nothing closes, from the second one of its kind on | Text with backticks | Code |
+| Code that goes on in a line of a quote without its `>`, with spaces at the start | The spaces are in the code | One space |
+| A backslash before an entity such as `&amp;`, in an address or the language of code | `&` | `&amp;` |
+| An address in a link with a `(` that nothing closes, and a space after it | A link | Text |
+| The description of an image that starts with `^` | `!` and a link | An image |
+| A mail address after an address between `<` and `>`, both in the text of a link | A link to the mail address | A part of the outer link |
+| An invisible control character in the host name of an address, with an underscore after it | Text | A link |
+| A footnote in the first line of another one, with a second paragraph | The paragraph is in the outer footnote | The paragraph is in the inner footnote |
+| A line of only spaces in a footnote, with a paragraph after it | The footnote ends before it | The paragraph is in the footnote |

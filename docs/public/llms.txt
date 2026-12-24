@@ -1,0 +1,159 @@
+# marklingo
+
+> A TypeScript library that converts GitHub Flavored Markdown (GFM) for Jira: to wiki markup (REST API v2) or ADF (REST API v3), and back. What Jira cannot show stays as its Markdown, as plain text in the same place, and is reported in `warnings` as `unsupported`. What is converted but looks different is reported there as `approximated`. Each entry has a kind, a line, a source and a reason.
+
+This file has two parts: one for writing Markdown that will be shown in Jira, and one for writing code with the library. All pages in one file: [llms-full.txt](llms-full.txt).
+
+## Write Markdown for Jira
+
+These are safe: paragraphs, headings, bold, italics, strikethrough, inline code, code blocks, links with a full https address, bulleted, numbered and nested lists, quotes, tables, rules, images on a line of their own, and `<br>`.
+
+Avoid these. They are not converted, and the reader sees the Markdown:
+
+- A heading, quote, table or rule inside a quote or a list. Put it before or after.
+- A link without a full address, as in `[text](/page)` or `[text](#heading)`. Write `https://…` in full. `mailto:`, `ftp:`, `tel:` and `ssh:` work too.
+- An image inside a heading or a link. Put it on a line of its own.
+- Footnotes. Put the note where it belongs in the text.
+- HTML, apart from `<br>` and pairs of b, i, s, u, sub, sup and code.
+- Placeholders such as `<host>` in ordinary text. Put them in code: `` `<host>` ``.
+
+Avoid these as well if the text goes through REST API v2:
+
+- A numbered list that does not start at 1.
+- A paragraph after a nested list, in the same list item.
+- A code block whose first line is indented more than another line.
+- A list more than 20 levels deep.
+- A link with more than 50 brackets or vertical bars in its text.
+
+These are shown, but not in every detail:
+
+- Task lists: a task is a list item with ☐ or ☑. Nobody can tick it.
+- Column alignment in tables: all columns are aligned to the left.
+- Code blocks in a language that Jira does not know, such as mermaid: they have no colours, and nothing is drawn.
+- An image next to text: it gets a line of its own.
+- Bold or italic code: it is only code.
+- The title of a link or image, as in `[text](https://e.com/ "title")`: it is left out. Put it in the text.
+
+These are rules of GFM. They are easy to get wrong, above all in Chinese text, and they are not reported, because GitHub shows the same:
+
+- Do not end bold text with a punctuation mark if a letter follows. `**重点：**内容` is not bold, and the reader sees the asterisks. Write `**重点**：内容`.
+- Write an address between `<` and `>`: `<https://e.com/a>` always works. Without them, it goes on until the next space: in `https://e.com/a，然后重启` all of it is the address. In brackets, as in `[https://e.com/a]`, it is no link at all.
+- Do not start a line with a word in brackets and a colon, as in `[note]: stop` or `[注]: 请先停止`. It is the definition of a link and shows nothing.
+
+## Write code with the library
+
+Install it with `npm install marklingo`. See [Getting started](getting-started.html) for where the result goes, and for what to do when something is `unsupported`. In short: the result is always good to send, because no text is lost. If you wrote the Markdown yourself, rewrite the parts that are `unsupported` and convert again.
+
+```ts
+import { markdownToWiki } from "marklingo";
+
+const { wiki, warnings } = markdownToWiki("# Done\n\n1. **Backup** first\n   > Takes an hour");
+console.log(wiki);
+if (warnings.length > 0) {
+  console.log("------");
+  console.log(warnings);
+}
+```
+
+Prints:
+
+```text
+h1. Done
+
+# *Backup* first
+\\
+> Takes an hour
+------
+[
+  {
+    kind: 'unsupported',
+    line: 4,
+    source: '> Takes an hour',
+    reason: 'Jira cannot show a quote in a list'
+  }
+]
+```
+
+From `"marklingo"`:
+
+```d.ts
+/** Reads Jira wiki markup with Atlassian's own parser, so it means what Jira shows. */
+export declare function wikiToAdf(wiki: string): {
+    adf: AdfDocument;
+    warnings: Warning[];
+};
+/** Converts GitHub Flavored Markdown to Jira wiki markup for REST v2, and checks the result by reading it back. `warnings` is empty only if Jira shows just what the Markdown means. */
+export declare function markdownToWiki(markdown: string, { newline }?: MarkdownOptions): {
+    wiki: string;
+    warnings: Difference[];
+};
+/** Converts Jira wiki markup, such as a comment read through REST v2, to GitHub Flavored Markdown, and checks the result by reading it back. */
+export declare function wikiToMarkdown(wiki: string): {
+    markdown: string;
+    warnings: Warning[];
+};
+/** Converts GitHub Flavored Markdown to ADF for REST v3, and checks the result: it is valid, and read back. `warnings` is empty only if Jira shows just what the Markdown means. */
+export declare function markdownToAdf(markdown: string, { newline }?: MarkdownOptions): {
+    adf: AdfDocument;
+    warnings: Difference[];
+};
+/** Converts ADF, such as a comment read through REST v3, to GitHub Flavored Markdown, and checks the result by reading it back. `warnings` has what Markdown cannot show; the text is kept. */
+export declare function adfToMarkdown(adf: AdfDocument): {
+    markdown: string;
+    warnings: Warning[];
+};
+export type AdfDocument = {
+    type: "doc";
+    version: 1;
+    content: AdfNode[];
+};
+export type AdfMark = {
+    type: string;
+    attrs?: Record<string, unknown>;
+};
+export type AdfNode = {
+    type: string;
+    attrs?: Record<string, unknown>;
+    content?: AdfNode[];
+    text?: string;
+    marks?: AdfMark[];
+};
+/** A part of the Markdown that Jira shows in another way. `source` is the Markdown of it. */
+export type Difference = Warning & {
+    /** Where it starts in the Markdown, counted from 1. */
+    line: number;
+};
+/** What a single newline inside a paragraph becomes. */
+export type Newline = "break" | "space";
+/** Something that is not the same in the result. */
+export type Warning = {
+    kind: WarningKind;
+    /** The part it is about. On the way back this is its text, the name of a file, or an address. */
+    source: string;
+    reason: string;
+};
+/**
+ * `approximated`: it is there in the closest form there is. `unsupported`: there is nothing like it. On the way to Jira it
+ * stands there as the Markdown it is, and on the way back only its text or its name is left.
+ */
+export type WarningKind = "unsupported" | "approximated";
+export type MarkdownOptions = {
+    /** What a single newline inside a paragraph becomes. GFM documents use a space, GitHub comments a line break. Default "break". */
+    newline?: Newline;
+};
+```
+
+From Jira to Markdown, `warnings` has the same two kinds, and the text is kept:
+
+- `approximated`: it is there in the closest form there is. A panel is a quote, a mention is text, a colour is gone, and a list in a cell is lines with `<br>`.
+- `unsupported`: only its text or its name is left, as for an attached file, a macro, or a link without a full address.
+
+Every function throws a `TypeError` if its Markdown or wiki markup is not a string, or if `newline` is something else than `"break"` or `"space"`.
+
+## Pages
+
+- [Getting started](getting-started.html): install, convert, and what to do with the result. The library never connects to Jira. In the repository it is docs/getting-started.md.
+- [Correctness](correctness.html): why an empty list of warnings can be relied on. In the repository it is docs/correctness.md.
+- [Compatibility: Markdown to Jira](compatibility/markdown-to-jira.html): what Jira shows for each feature of Markdown. In the repository it is docs/compatibility/markdown-to-jira.md.
+- [Compatibility: Jira to Markdown](compatibility/jira-to-markdown.html): what Markdown cannot hold of a Jira comment. In the repository it is docs/compatibility/jira-to-markdown.md.
+- [Scope and limits](scope-and-limits.html): what is supported, what is not checked, and what nobody has tried yet. In the repository it is docs/scope-and-limits.md.

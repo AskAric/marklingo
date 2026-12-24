@@ -1,0 +1,52 @@
+{
+  "name": "marklingo",
+  "version": "0.1.0",
+  "description": "Speak Markdown, Jira wiki markup and ADF.",
+  "keywords": [
+    "jira",
+    "wiki-markup",
+    "adf",
+    "atlassian-document-format",
+    "markdown",
+    "gfm",
+    "converter"
+  ],
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc",
+    "test": "node --test 'test/*.test.ts'",
+    "typecheck": "tsc -p tsconfig.check.json",
+    "cmark": "sh verify/cmark.sh",
+    "verify": "npm run cmark && node verify/sensitivity.ts && node verify/run.ts",
+    "prepack": "npm run typecheck && npm test && npm run build",
+    "prepublishOnly": "npm run verify"
+  },
+  "dependencies": {
+    "@atlaskit/editor-wikimarkup-transformer": "^12.2.4",
+    "@types/mdast": "^4.0.4",
+    "mdast-util-from-markdown": "^2.1.0",
+    "mdast-util-gfm": "^3.1.0",
+    "mdast-util-to-markdown": "^2.2.6",
+    "micromark-core-commonmark": "^2.0.0",
+    "micromark-extension-gfm": "^3.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "fast-check": "^5.0.1",
+    "typescript": "^7.1.2"
+  }
+}

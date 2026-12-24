@@ -1,0 +1,64 @@
+/* Dark blue ink on white paper. */
+:root {
+  --rp-font-family-base: "Schibsted Grotesk Variable", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --rp-font-family-mono: "Spline Sans Mono Variable", ui-monospace, Menlo, "PingFang SC", monospace;
+  --mk-ink: #0f1b30;
+  --mk-quiet: #55627b;
+  --mk-line: #d7deea;
+  --mk-soft: #eef3fb;
+  --mk-blue: #1c56c2;
+  --rp-c-brand: var(--mk-blue);
+  --rp-c-brand-dark: var(--mk-blue);
+  --rp-c-brand-darker: #123f96;
+  --rp-c-brand-light: #4d7fdc;
+  --rp-c-brand-lighter: #cddcf6;
+  --rp-c-brand-tint: var(--mk-soft);
+  --rp-c-link: var(--mk-blue);
+  --rp-c-text-0: var(--mk-ink);
+  --rp-c-text-1: var(--mk-ink);
+  --rp-c-text-2: var(--mk-quiet);
+  --rp-c-divider-light: var(--mk-line);
+  --rp-c-text-code: var(--mk-ink);
+  --rp-c-text-code-bg: var(--mk-soft);
+  --rp-c-text-code-border: transparent;
+  --rp-radius: 6px;
+  --rp-radius-small: 4px;
+  --rp-radius-large: 8px;
+  --rp-sidebar-width: 264px;
+  --rp-outline-width: 240px;
+  --rp-content-padding-x: 44px;
+}
+:root.rp-dark {
+  --mk-ink: #e7edf8;
+  --mk-quiet: #9fadc6;
+  --mk-line: #2a3953;
+  --mk-soft: #1a2740;
+  --mk-blue: #8fb5ff;
+  --rp-c-bg: #0b1220;
+  --rp-c-brand-darker: #b5ceff;
+  --rp-c-brand-lighter: #29447a;
+}
+
+body { font-family: var(--rp-font-family-base); }
+code, pre, kbd { font-family: var(--rp-font-family-mono); }
+.rp-nav__title { font-size: 1.2rem; font-weight: 800; letter-spacing: -.02em; }
+
+.rp-doc h1 { font-size: clamp(2.1rem, 4.6vw, 3.1rem); font-weight: 800; line-height: 1.05; letter-spacing: -.03em; text-wrap: balance; }
+.rp-doc h2 { font-size: 1.6rem; font-weight: 750; letter-spacing: -.02em; border-top: 0; text-wrap: balance; }
+.rp-doc h3 { font-size: 1.15rem; font-weight: 700; }
+.rp-doc h1 + p { font-size: 1.2rem; line-height: 1.55; color: var(--mk-quiet); }
+
+/* Lines of text stay short. */
+.rp-doc > :is(p, ul, ol, h2) { max-width: 46rem; }
+
+.rp-doc :is(table, th, td) { min-width: 0; }
+.rp-doc table { width: 100%; border: 0; border-radius: 0; }
+.rp-doc :is(th, td) { padding: .7rem 1rem .7rem 0; border: 0; border-bottom: 1px solid var(--mk-line); background: none; font-size: 1rem; line-height: 1.5; vertical-align: top; overflow-wrap: break-word; }
+.rp-doc th { border-bottom: 2px solid var(--mk-ink); text-align: left; }
+.rp-doc :is(th, td) code { white-space: pre-wrap; overflow-wrap: break-word; }
+@media (max-width: 700px) {
+  .rp-doc :is(th, td) code { overflow-wrap: anywhere; }
+  /* A name that a row begins with, such as `unsupported`, stays in one piece. With four columns there is no room for it. */
+  .rp-doc td:first-child:nth-last-child(-n+3):has(> code:only-child) { min-width: 8rem; }
+}
+.rp-doc table :is(thead, tr, th) { border-top: 0 !important; background: none !important; }

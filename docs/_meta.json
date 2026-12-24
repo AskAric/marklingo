@@ -1,0 +1,7 @@
+[
+  { "type": "file", "name": "index", "label": "Introduction" },
+  "getting-started",
+  "correctness",
+  { "type": "dir", "name": "compatibility", "label": "Compatibility", "collapsible": false },
+  "scope-and-limits"
+]
