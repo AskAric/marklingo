@@ -1,10 +1,17 @@
+import { createSpec, validateAttrs, validator } from "@atlaskit/adf-utils/dist/cjs/validator/validator.js";
 import { transformer } from "../wiki/read.ts";
 import { isCode, isSafe } from "./adf.ts";
 import type { AdfDocument, AdfNode } from "./adf.ts";
 
+const validate = validator();
+type Attributes = Parameters<typeof validateAttrs>[0];
+/** The types say nothing of a list: a card has either an address or data, for example. */
+const specs = createSpec() as Record<string, { props?: { attrs?: Attributes | Attributes[] } } | undefined>;
+
 /**
- * Throws unless Atlassian's editor accepts the document, and every address in it is safe. The editor
- * alone refuses code in a link, which the format itself allows, so there the code is looked at without it.
+ * Throws unless Atlassian's editor and validator both accept the document, and every address in it is safe. Only the editor refuses
+ * a document without blocks, and only the validator a value that an attribute cannot have. Neither looks at addresses in the data
+ * of a card. The editor alone refuses code in a link, which the format itself allows, so there the code is looked at without it.
  */
 export function check(document: AdfDocument): void {
   try {
@@ -15,7 +22,12 @@ export function check(document: AdfDocument): void {
     if (!(error instanceof RangeError) || /call stack/i.test(error.message)) throw error;
     throw new Error(error.message);
   }
+  // Without a callback, it throws.
+  validate(document);
 }
+
+/** Whether a node or mark can have these attributes, or none. */
+export const accepts = (type: string, attrs?: Record<string, unknown>) => [specs[type]?.props?.attrs].flat().some(spec => !spec || validateAttrs(spec, attrs));
 
 function prepare(node: AdfNode): AdfNode {
   const { url, data } = node.attrs ?? {};

@@ -54,6 +54,11 @@ describe("wiki markup in ADF", () => {
   const link = { type: "link", attrs: { href: "https://e.com/" } };
   const card = { type: "blockCard", attrs: { data: { url: "https://e.com/", name: "Note: a", icon: { url: "https://e.com/i" } } } };
   gives("a card with safe addresses in its data", adf(card), card);
+  // Jira writes what wiki markup does not have as ADF. What ADF asks for has to stay there, also if it is empty.
+  for (const node of [
+    { type: "expand", content: [{ type: "nestedExpand", attrs: {}, content: [p({ type: "text", text: "a" })] }] },
+    { type: "taskList", attrs: { localId: "" }, content: [{ type: "taskItem", attrs: { localId: "", state: "TODO" }, content: [{ type: "text", text: "a" }] }] },
+  ]) gives(`the empty attributes that ADF asks for: ${JSON.stringify(node)}`, adf(node), node);
 
   // Atlassian's parser lets all of them pass.
   for (const wiki of [
@@ -63,6 +68,10 @@ describe("wiki markup in ADF", () => {
     // Behind a link that is safe.
     adf(p({ type: "inlineCard", attrs: { url: "javascript:x" }, marks: [link] })),
     adf({ type: "mediaSingle", attrs: { layout: "center" }, content: [{ type: "media", attrs: { type: "external", url: "javascript:x" }, marks: [link] }] }),
+    // Attributes with a value that ADF does not have.
+    ...[9, "x"].map(level => adf({ type: "heading", attrs: { level }, content: [{ type: "text", text: "a" }] })),
+    adf({ type: "panel", attrs: { panelType: "x" }, content: [p({ type: "text", text: "a" })] }),
+    adf({ type: "table", content: [{ type: "tableRow", content: [{ type: "tableCell", attrs: { colspan: "x" }, content: [p({ type: "text", text: "a" })] }] }] }),
   ]) {
     it(`is text where it is not valid or not safe: ${JSON.stringify(wiki)}`, () => {
       const { adf, warnings } = wikiToAdf(`*b*\n${wiki}`);

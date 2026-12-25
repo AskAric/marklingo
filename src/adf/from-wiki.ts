@@ -2,7 +2,7 @@ import type { Warning } from "../gfm/warnings.ts";
 import { readWiki } from "../wiki/read.ts";
 import { paragraph, text } from "./adf.ts";
 import type { AdfDocument, AdfMark, AdfNode } from "./adf.ts";
-import { check } from "./schema.ts";
+import { accepts, check } from "./schema.ts";
 
 /** Converts Jira wiki markup to ADF with Atlassian's official library, so it means what Jira shows. If that cannot read it, all of it comes as text, and `warnings` says so. */
 export function wikiToAdf(wiki: string): { adf: AdfDocument; warnings: Warning[] } {
@@ -27,13 +27,14 @@ type Tidied = { type: string; attrs?: Record<string, unknown>; marks?: AdfMark[]
 /** The parser fills in every attribute an editor could want. Only those with a value matter, and the empty ones that ADF asks for. */
 function tidy<T extends Tidied>(node: T): T {
   const { attrs = {}, marks, content, ...rest } = node;
-  const isNeeded = (key: string) => key === "href" || (key === "collection" && attrs.type === "file");
-  const set = Object.entries(attrs).filter(([key, value]) => value !== null && (value !== "" || isNeeded(key)) && !key.startsWith("_"))
+  const given = Object.entries(attrs).filter(([key, value]) => value !== null && !key.startsWith("_"));
+  const isNeeded = (key: string) => !accepts(node.type, Object.fromEntries(given.filter(([other]) => other !== key)));
+  const set = given.filter(([key, value]) => value !== "" || isNeeded(key))
     // Wiki markup has this before the id of a person, ADF has the id alone.
     .map(([key, value]) => [key, key === "id" ? String(value).replace(/^accountid:/i, "") : value]);
   return {
     ...rest,
-    ...(set.length > 0 && { attrs: Object.fromEntries(set) }),
+    ...((set.length > 0 || !accepts(node.type)) && { attrs: Object.fromEntries(set) }),
     ...(marks && { marks: marks.map(tidy) }),
     ...(content && { content: content.map(tidy) }),
   } as T;

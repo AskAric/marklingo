@@ -108,7 +108,8 @@ describe("the package", () => {
   });
 
   it("depends on what it imports, and on nothing else", () => {
-    const imports = built().flatMap(file => Array.from(readFileSync(file, "utf8").matchAll(/ from "([^."][^"]*)"/g), ([, name]) => name));
+    // A file in a package counts as the package.
+    const imports = built().flatMap(file => Array.from(readFileSync(file, "utf8").matchAll(/ from "((?:@[^/"]+\/)?[^."/][^"/]*)[^"]*"/g), ([, name]) => name));
     // The types of mdast are all there is of it.
     assert.deepEqual([...new Set(imports)].map(name => (name === "mdast" ? "@types/mdast" : name)).sort(), Object.keys(dependencies).sort());
   });

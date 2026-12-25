@@ -65,7 +65,8 @@ These libraries read and check your text and the result. This page calls them by
 | --- | --- | --- |
 | [micromark](https://github.com/micromark/micromark) | Open source | Reads Markdown. We changed it where it did not read like GitHub. |
 | [editor-wikimarkup-transformer](https://www.npmjs.com/package/@atlaskit/editor-wikimarkup-transformer) | Atlassian, official | Reads wiki markup |
-| [adf-schema](https://www.npmjs.com/package/@atlaskit/adf-schema) | Atlassian, official | Has the rules that say if an ADF document is valid |
+| [adf-schema](https://www.npmjs.com/package/@atlaskit/adf-schema) | Atlassian, official | Has the rules that say which blocks a block can hold in ADF |
+| [adf-utils](https://www.npmjs.com/package/@atlaskit/adf-utils) | Atlassian, official | Checks the values in ADF, such as the level of a heading |
 | [cmark-gfm](https://github.com/github/cmark-gfm) | GitHub, official | Reads Markdown as GitHub does. Only the offline verification uses it. |
 
 ## Online verification
@@ -108,7 +109,9 @@ block and its formatting, such as bold:
 
 - **Your Markdown** is read by micromark.
 - **Wiki markup (v2)** is read by editor-wikimarkup-transformer.
-- **ADF (v3)** needs no parser. ADF is JSON, and names every block already. adf-schema checks if the ADF is valid.
+- **ADF (v3)** needs no parser. ADF is JSON, and names every block already. Two libraries check if the ADF is
+  valid: adf-schema refuses a heading in a quote, and adf-utils refuses a heading of level 9. Both accept an address such as
+  `javascript:alert(1)` in the data of a card, so marklingo checks every address itself.
 
 A block is not a line. The example has three lines, but only two blocks in the quote: a heading and a paragraph. The line with
 only `>` is empty. It only separates the heading from the paragraph.
@@ -210,7 +213,7 @@ In every direction, marklingo reads your text and the result, and compares them.
 | Direction | Your text is read by | The result is read by |
 | --- | --- | --- |
 | Markdown to wiki markup | micromark | editor-wikimarkup-transformer |
-| Markdown to ADF | micromark | No parser, because ADF is JSON. adf-schema says if it is valid. |
+| Markdown to ADF | micromark | No parser, because ADF is JSON. adf-schema and adf-utils say if it is valid. |
 | Wiki markup to Markdown | editor-wikimarkup-transformer | micromark |
 | ADF to Markdown | No parser, because ADF is JSON | micromark |
 

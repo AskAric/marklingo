@@ -44,6 +44,7 @@
     "prepublishOnly": "npm run verify && npm run verify:chance"
   },
   "dependencies": {
+    "@atlaskit/adf-utils": "^20.9.91",
     "@atlaskit/editor-wikimarkup-transformer": "^12.2.4",
     "@types/mdast": "^4.0.4",
     "mdast-util-from-markdown": "2.1.0",
