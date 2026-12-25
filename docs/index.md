@@ -1,16 +1,11 @@
 # Put Markdown into Jira without losing text
 
-Jira does not read Markdown. Send it `# Done`, and your team sees a numbered list: "1. Done". marklingo is a TypeScript
-library that converts your Markdown into what Jira reads, and tells you what will look different.
+Jira does not read Markdown. Send it `# Release 2.4`, and your team sees a numbered list: "1. Release 2.4". marklingo is a
+TypeScript library that converts your Markdown into what Jira reads, and tells you what will look different.
 
-| You write (Markdown) | Your team sees (Jira comment) | marklingo tells you |
-| --- | --- | --- |
-| `Restart **after** the backup.` | Restart **after** the backup. | Nothing, because it is the same |
-| `- [x] Take a backup` | `- [x] Take a backup` | This library does not convert task lists |
-| `Read [the setup](/docs/setup.md) first.` | `Read [the setup](/docs/setup.md) first.` | Jira cannot show this link |
-| `> # Rollback` | `# Rollback` in a quote | Jira cannot show this heading in a quote |
+![The same Markdown as two Jira comments. Sent to Jira as it is, the heading is "1. Release 2.4", the bold word has a star on each side, the table has a row of dashes, and the code has backticks around it. Converted with marklingo, the comment has a heading, a bold word, a table with a header, and code.](./images/before-after.svg)
 
-What Jira cannot show stays as you typed it. So your team can always read it.
+If Jira cannot show a part of your Markdown, that part stays as you typed it. So your team can always read it.
 
 ## How do I use marklingo?
 
