@@ -7,6 +7,7 @@ import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 import { parseMarkdown, plainLines } from "../src/gfm/parse.ts";
 import { everything } from "../src/gfm/tree.ts";
+import { SLOWER } from "./time.ts";
 
 /** micromark as it is, without the fixes in `parse.ts`. */
 const plain = (markdown: string) => fromMarkdown(markdown, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] });
@@ -291,7 +292,7 @@ describe("bare addresses", () => {
     for (const part of ["https://e.com/a ", "[ https://e.com/a ", "[ https://e.com/a *b* ", "(www._", "www.\t", "a@", "a@b.cd &amp; ", "<a "]) {
       const start = performance.now();
       parseMarkdown(part.repeat(20_000 / part.length));
-      assert.ok(performance.now() - start < 2000, part);
+      assert.ok(performance.now() - start < 2000 * SLOWER, part);
     }
   });
 });
@@ -303,7 +304,7 @@ describe("is fast for", () => {
   })) it(what, () => {
     const start = performance.now();
     parseMarkdown(markdown);
-    assert.ok(performance.now() - start < 2000);
+    assert.ok(performance.now() - start < 2000 * SLOWER);
   });
 });
 

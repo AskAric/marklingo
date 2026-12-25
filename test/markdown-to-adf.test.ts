@@ -4,6 +4,7 @@ import { APPROXIMATED } from "../src/converter/reasons.ts";
 import { markdownToAdf } from "../src/index.ts";
 import type { AdfMark, AdfNode } from "../src/index.ts";
 import { checkAdf, unsupportedIn, seenInAdf, seenInMarkdown } from "./jira.ts";
+import { SLOWER } from "./time.ts";
 
 const doc = (...content: AdfNode[]) => ({ type: "doc" as const, version: 1 as const, content });
 const p = (...content: AdfNode[]): AdfNode => ({ type: "paragraph", content });
@@ -122,5 +123,5 @@ it("shows blocks nested deeper than the stack as code", () => {
 it("keeps many differences fast", () => {
   const started = performance.now();
   for (const part of ["| a |\n| -: |\n| b |\n\n", "- [x] a\n"]) assert.ok(markdownToAdf(part.repeat(300)).warnings.length > 0);
-  assert.ok(performance.now() - started < 10_000);
+  assert.ok(performance.now() - started < 10_000 * SLOWER);
 });

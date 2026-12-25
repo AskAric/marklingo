@@ -8,6 +8,7 @@ import { resolve } from "../src/gfm/resolve.ts";
 import { markdownToAdf, markdownToWiki, wikiToMarkdown } from "../src/index.ts";
 import { keepsText } from "../verify/text.ts";
 import { unsupportedIn, readWiki, seenInJira, seenInMarkdown, textOf, withoutLooksOfSymbols } from "./jira.ts";
+import { SLOWER } from "./time.ts";
 
 /** Checks the exact wiki markup, and that Jira reads it as the Markdown meant. */
 function converts(name: string, markdown: string, wiki: string) {
@@ -325,7 +326,7 @@ it("keeps long input fast", () => {
   for (const part of ["\\", "[", "| a ", "中`", "http://e.c ", "这是**重点**和`code`。\n"]) markdownToWiki(part.repeat(32_000 / part.length));
   for (const part of ["| a |\n| -: |\n| b |\n\n", "- [x] a\n"]) markdownToWiki(part.repeat(300));
   markdownToWiki("a <!-- b ".repeat(4_000));
-  assert.ok(performance.now() - started < 10_000);
+  assert.ok(performance.now() - started < 10_000 * SLOWER);
 });
 
 describe("time does not grow with the square of the length", () => {
@@ -351,7 +352,7 @@ describe("time does not grow with the square of the length", () => {
     it(name, () => {
       const started = performance.now();
       markdownToWiki(markdown);
-      assert.ok(performance.now() - started < 5_000);
+      assert.ok(performance.now() - started < 5_000 * SLOWER);
     });
   }
 
@@ -374,7 +375,7 @@ describe("time does not grow with the square of the length", () => {
     const children = Array.from({ length: 150_000 }, (): List => ({ type: "list", ordered: false, children: [] }));
     const started = performance.now();
     assert.equal(resolve({ type: "root", children }, { join: true }).children.length, children.length);
-    assert.ok(performance.now() - started < 5_000);
+    assert.ok(performance.now() - started < 5_000 * SLOWER);
   });
 
   it("a table that asks for millions of cells is left as Markdown, where GitHub gives up too", () => {

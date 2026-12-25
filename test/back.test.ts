@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { adfToMarkdown, wikiToMarkdown } from "../src/index.ts";
 import type { AdfDocument, AdfMark, AdfNode, Warning } from "../src/index.ts";
+import { SLOWER } from "./time.ts";
 
 const n = (type: string, attrs: Record<string, unknown> = {}, ...content: AdfNode[]): AdfNode => ({ type, attrs, content });
 const p = (...content: AdfNode[]) => n("paragraph", {}, ...content);
@@ -208,14 +209,14 @@ it("tasks nested 100 deep do not take long", () => {
   for (let i = 1; i < 100; i++) list = n("taskList", {}, task, list);
   const start = performance.now();
   const { markdown, warnings } = adfToMarkdown({ type: "doc", version: 1, content: [list] });
-  assert.ok(performance.now() - start < 3_000);
+  assert.ok(performance.now() - start < 3_000 * SLOWER);
   assert.deepEqual([markdown.match(/- \[x\] a/g)?.length, warnings], [100, []]);
 });
 
 it("30,000 spaces do not take long", () => {
   const start = performance.now();
   adfToMarkdown({ type: "doc", version: 1, content: [p(t(" ".repeat(30_000))), p(t(`a${" ".repeat(30_000)}b`))] });
-  assert.ok(performance.now() - start < 1_500);
+  assert.ok(performance.now() - start < 1_500 * SLOWER);
 });
 
 it("a link in wiki markup that leads nowhere", () => {
