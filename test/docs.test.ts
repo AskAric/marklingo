@@ -372,7 +372,7 @@ describe("the features", () => {
 
 /* The table of what gets lost on the way from Jira to Markdown. */
 
-const n = (type: string, attrs: Record<string, unknown> = {}, ...content: AdfNode[]): AdfNode => ({ type, attrs, content });
+const n = (type: string, attrs: Record<string, unknown> = {}, ...content: AdfNode[]): AdfNode => ({ type, ...(Object.keys(attrs).length > 0 && { attrs }), ...(content.length > 0 && { content }) });
 const t = (text: string, ...marks: AdfMark[]): AdfNode => ({ type: "text", text, marks });
 const p = (...content: AdfNode[]) => n("paragraph", {}, ...content);
 const image = (...marks: AdfMark[]): AdfNode => ({ ...n("media", { type: "external", url: "https://e.com/a.png" }), marks });
@@ -396,10 +396,10 @@ const LOSSES: Record<string, (string | AdfNode)[]> = {
   Panel: ["{panel}\na\n{panel}"],
   "Collapsed section": [n("expand", { title: "a" }, p(t("b")))],
   "Text in columns": [n("layoutSection", {}, n("layoutColumn", { width: 50 }, p(t("a"))), n("layoutColumn", { width: 50 }, p(t("b"))))],
-  Decisions: [n("decisionList", {}, n("decisionItem", {}, t("a")))],
-  "Task without a text": [n("taskList", {}, n("taskItem", { state: "TODO" }))],
+  Decisions: [n("decisionList", { localId: "1" }, n("decisionItem", { localId: "2", state: "DECIDED" }, t("a")))],
+  "Task without a text": [n("taskList", { localId: "1" }, n("taskItem", { localId: "2", state: "TODO" }))],
   // The panel itself has a warning, too. test/back.test.ts has a task in one.
-  "Task in a panel, and an open task with `[x]` in its text": [n("taskList", {}, n("taskItem", { state: "TODO" }, t("a [x]")))],
+  "Task in a panel, and an open task with `[x]` in its text": [n("taskList", { localId: "1" }, n("taskItem", { localId: "2", state: "TODO" }, t("a [x]")))],
   "Mention of a person": ["[~jsmith]", p(n("mention", { id: "1", text: "@Ann" }))],
   Date: [p(n("date", { timestamp: "1766534400000" }))],
   Status: [p(n("status", { text: "Done", color: "green" }))],
@@ -427,7 +427,7 @@ const LOSSES: Record<string, (string | AdfNode)[]> = {
 
 /** What comes back without a warning, though Markdown to Jira has one: wiki markup or a node of ADF, and what has to be in the Markdown. */
 const WORKS: Record<string, [jira: string | AdfNode, markdown: string]> = {
-  "Task that is done | `- [x] Stop the job`": [n("taskList", {}, n("taskItem", { state: "DONE" }, t("Stop the job"))), "- [x] Stop the job"],
+  "Task that is done | `- [x] Stop the job`": [n("taskList", { localId: "1" }, n("taskItem", { localId: "2", state: "DONE" }, t("Stop the job"))), "- [x] Stop the job"],
   "Icon of Jira, such as `(/)` | ✅": ["(/)", "✅"],
   "Image with a link on it, in v3 | `[![A chart](https://e.com/chart.png)](https://e.com/)`": [n("mediaSingle", {}, { type: "media", attrs: { type: "external", url: "https://e.com/chart.png", alt: "A chart" }, marks: [{ type: "link", attrs: { href: "https://e.com/" } }] }), "[![A chart](https://e.com/chart.png)](https://e.com/)"],
 };

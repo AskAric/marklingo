@@ -66,8 +66,10 @@ marklingo never connects to your Jira. What it knows of Jira comes from code tha
 
 - **v2:** [the official library for wiki markup](https://unpkg.com/@atlaskit/editor-wikimarkup-transformer/README.md). Jira Data
   Center may show a comment differently.
-- **v3:** [the official rules of ADF](https://www.npmjs.com/package/@atlaskit/adf-schema), which say if a document is valid.
-  Your Jira may still refuse a valid document. The most likely reason is an image: marklingo writes them as `external`, which is in
+- **v3:** [the official rules of ADF](https://www.npmjs.com/package/@atlaskit/adf-schema), which say which blocks a block can hold,
+  and [the official validator](https://www.npmjs.com/package/@atlaskit/adf-utils), which checks values such as the level of a
+  heading. Your Jira may still refuse a document that both accept. The most likely reason is an image: marklingo writes them as
+  `external`, which is in
   [Atlassian's general documentation](https://developer.atlassian.com/platform/framework/adf-builder/reference/nodes/media/),
   but not in [the one for Jira](https://developer.atlassian.com/cloud/jira/platform/apis/document/nodes/media/).
 
