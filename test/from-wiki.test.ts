@@ -50,8 +50,20 @@ describe("wiki markup in ADF", () => {
   gives("a link without an address", "[a|]", p({ type: "text", text: "a", marks: [{ type: "link", attrs: { href: "" } }] }));
   gives("an attachment, with the empty name that ADF asks for", "[^a.log]", { type: "mediaGroup", content: [{ type: "media", attrs: { type: "file", id: "a.log", collection: "" } }] });
 
+  const adf = (node: AdfNode) => `{adf}${JSON.stringify(node)}{adf}`;
+  const link = { type: "link", attrs: { href: "https://e.com/" } };
+  const card = { type: "blockCard", attrs: { data: { url: "https://e.com/", name: "Note: a", icon: { url: "https://e.com/i" } } } };
+  gives("a card with safe addresses in its data", adf(card), card);
+
   // Atlassian's parser lets all of them pass.
-  for (const wiki of ["[a|javascript:x//\u2028https://e.com]", "[a|javascript:x|smart-link]", "[a|java\tscript:x|smart-card]", '{adf}{"type":"taskList","attrs":{"localId":""},"content":[]}{adf}']) {
+  for (const wiki of [
+    "[a|javascript:x//\u2028https://e.com]", "[a|javascript:x|smart-link]", "[a|java\tscript:x|smart-card]", '{adf}{"type":"taskList","attrs":{"localId":""},"content":[]}{adf}',
+    // In the data of a card, wherever it is.
+    ...["javascript:x", ["https://e.com/", "javascript:x"], { href: "javascript:x" }].map(url => adf({ type: "blockCard", attrs: { data: { url } } })),
+    // Behind a link that is safe.
+    adf(p({ type: "inlineCard", attrs: { url: "javascript:x" }, marks: [link] })),
+    adf({ type: "mediaSingle", attrs: { layout: "center" }, content: [{ type: "media", attrs: { type: "external", url: "javascript:x" }, marks: [link] }] }),
+  ]) {
     it(`is text where it is not valid or not safe: ${JSON.stringify(wiki)}`, () => {
       const { adf, warnings } = wikiToAdf(`*b*\n${wiki}`);
       check(adf);
