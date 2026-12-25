@@ -11,6 +11,7 @@ import { BACK } from "./back.ts";
 import type { Check } from "./check.ts";
 import { CIRCLE } from "./circle.ts";
 import { CONVERTING } from "./conversion.ts";
+import { partOf } from "./part.ts";
 import { READING } from "./reference.ts";
 
 const CHECKS: Check[] = [...READING, ...CONVERTING, ...BACK, ...CIRCLE];
@@ -62,13 +63,10 @@ function runOne(wrong: Check["wrong"], input: string, report: Report) {
 /** What to check, from the command line. */
 function wanted(args: string[]): { checks: number[]; part: number; parts: number } {
   const full = args.includes("full");
-  const share = args.map(arg => /^part=(\d+)\/(\d+)$/.exec(arg)).find(Boolean);
-  const [part, parts] = share ? [Number(share[1]), Number(share[2])] : [1, 1];
-  if (part < 1 || part > parts) throw new Error(`There is no part ${part} of ${parts}`);
   const names = args.filter(arg => arg !== "full" && !arg.startsWith("part="));
   const checks = CHECKS.flatMap(({ name, full: large }, i) => ((!large || full) && (names.length === 0 || names.some(part => name.includes(part))) ? [i] : []));
   if (checks.length === 0) throw new Error(`No check is called ${names.join(" or ")}`);
-  return { checks, part, parts };
+  return { checks, ...partOf(args) };
 }
 
 async function main() {

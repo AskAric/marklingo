@@ -3,7 +3,8 @@
 // 2. Broken in any single place, they do not. What survives is listed, to be looked at.
 //   npm run verify                                 all of it
 //   node verify/sensitivity.ts parse.ts            one file
-//   node verify/sensitivity.ts parse.ts 3/20       of its broken versions the 3rd, the 23rd, the 43rd and so on
+//   node verify/sensitivity.ts part=2/6            the second of six parts, to share the work among six computers
+//   node verify/sensitivity.ts parse.ts part=2/6   the same of one file
 //   VERIFY_WORKERS=1 ...                           on one core, not on all of them
 import { readFile } from "node:fs/promises";
 import { registerHooks, stripTypeScriptTypes } from "node:module";
@@ -12,6 +13,7 @@ import { isMainThread, parentPort, Worker, workerData } from "node:worker_thread
 import { comparing, converting, parsing, resolving } from "./comparison.ts";
 import { mutants } from "./mutants.ts";
 import type { Mutant } from "./mutants.ts";
+import { partOf } from "./part.ts";
 
 /** A change that makes no difference, by the line it is in. */
 type Harmless = [line: RegExp, change: RegExp, reason: string];
@@ -145,7 +147,11 @@ type Task = { module: string; file: string; skipped: Set<string>; steps: Int32Ar
 type Job = { index: number; code: string };
 
 async function main() {
-  const [name, part = "1/1"] = process.argv.slice(2);
+  const args = process.argv.slice(2);
+  const { part, parts } = partOf(args);
+  const isMine = (i: number) => i % parts === part - 1;
+  const name = args.find(arg => !/^part=\d+\/\d+$/.test(arg));
+  if (name && !TRUSTED.some(({ files }) => files.some(file => file.endsWith(`/${name}`)))) throw new Error(`No file is called ${name}`);
   let ok = true;
   for (const trusted of TRUSTED) {
     const files = trusted.files.filter(file => !name || file.endsWith(`/${name}`));
@@ -153,10 +159,10 @@ async function main() {
     const wrong = await wrongAsItIs(trusted);
     const used = new Set<Harmless>();
     ok &&= wrong.size === 0;
-    for (const file of files) ok = (await breaking(trusted, file, wrong, used, part)) && ok;
-    if (files.length < trusted.files.length || part !== "1/1") continue;
+    for (const file of files) ok = (await breaking(trusted, file, wrong, used, isMine)) && ok;
+    if (files.length < trusted.files.length) continue;
     // A reason that is not needed any more could hide something else later.
-    const unused = trusted.harmless.filter(one => !used.has(one));
+    const unused = trusted.harmless.filter((one, i) => isMine(i) && !used.has(one));
     for (const [line, change] of unused) console.log(`✖ listed as harmless, but it is noticed or not there: ${line} ${change}`);
     ok &&= unused.length === 0;
   }
@@ -178,19 +184,23 @@ async function wrongAsItIs({ test: { cases, right }, module }: Trusted): Promise
   return wrong;
 }
 
-/** Whether every broken version of a file is noticed. `used` gets the reasons for those that need not be. */
-async function breaking({ module, harmless }: Trusted, file: string, skipped: Set<string>, used: Set<Harmless>, part: string): Promise<boolean> {
+/** Whether every broken version of a file is noticed. `used` gets the reasons for those that need not be. `isMine` says what is in this part. */
+async function breaking({ module, harmless }: Trusted, file: string, skipped: Set<string>, used: Set<Harmless>, isMine: (i: number) => boolean): Promise<boolean> {
   const start = performance.now();
   const code = stripTypeScriptTypes(await readFile(new URL(file, ROOT), "utf8"));
-  const [first, step] = part.split("/").map(Number);
-  const all = mutants(code).filter((_, i) => i % step === first - 1);
+  const lines = code.split("\n").map(line => line.trim());
+  const reasons = ({ line, change }: Mutant) => harmless.filter(([where, what]) => where.test(lines[line - 1]) && what.test(change));
+  // A version with a reason is in the part that has the reason, so that part knows if the reason is still needed.
+  const all = mutants(code).filter((mutant, i) => {
+    const known = reasons(mutant);
+    return known.length ? known.some(one => isMine(harmless.indexOf(one))) : isMine(i);
+  });
   // The first one is not broken: if it is "noticed", the answers for the others mean nothing.
   const [whole, ...results] = await tryAll(module, file, skipped, [code, ...all.map(({ code }) => code)]);
   if (whole !== "passed") throw new Error(`${file} does not pass its test when it is loaded like the broken ones, so breaking it shows nothing`);
-  const lines = code.split("\n").map(line => line.trim());
   const those = (result: Result) => all.filter((_, i) => results[i] === result);
-  const missed = those("passed").filter(({ line, change }) => {
-    const known = harmless.filter(([where, what]) => where.test(lines[line - 1]) && what.test(change));
+  const missed = those("passed").filter(mutant => {
+    const known = reasons(mutant);
     for (const one of known) used.add(one);
     return known.length === 0;
   });
