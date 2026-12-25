@@ -1,4 +1,4 @@
-# The larger domains of the verification, too slow for every push. The comparison they rely on is checked by ci.yml.
+# The larger domains of the verification, too slow for every push. The comparison they rely on is checked by verify.yml.
 name: Full verification
 
 on:

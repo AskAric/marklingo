@@ -56,7 +56,7 @@ Line 5: Jira cannot show this heading in a quote
 
 `wikiToAdf` converts a comment from v2 to v3.
 
-## Why you can rely on it
+## What you can rely on
 
 - **No text is lost.** What Jira cannot show stays as you typed it, such as `## Rollback` above.
 - **Every result is checked before you get it.** marklingo reads the result with Atlassian's official libraries, and compares
