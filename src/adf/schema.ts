@@ -1,5 +1,5 @@
 import { transformer } from "../wiki/read.ts";
-import { hrefOf, isCode, isSafe } from "./adf.ts";
+import { isCode, isSafe } from "./adf.ts";
 import type { AdfDocument, AdfNode } from "./adf.ts";
 
 /**
@@ -18,9 +18,17 @@ export function check(document: AdfDocument): void {
 }
 
 function prepare(node: AdfNode): AdfNode {
-  const address = String(hrefOf(node) ?? node.attrs?.url ?? "");
-  if (!isSafe(address)) throw new Error(`Unsafe address: ${address}`);
+  const { url, data } = node.attrs ?? {};
+  const address = addressesIn([{ url, data }, ...(node.marks ?? []).map(({ attrs }) => attrs)]).find(address => !isSafe(address));
+  if (address !== undefined) throw new Error(`Unsafe address: ${address}`);
   if (node.content) return { ...node, content: node.content.map(prepare) };
   if (!isCode(node)) return node;
   return { ...node, marks: node.marks?.filter(mark => mark.type !== "link") };
+}
+
+/** Every `url` and `href` in a value. The data of a card can be any JSON, so an address can be anywhere in it, also in a list. */
+function addressesIn(value: unknown, isAddress = false): string[] {
+  if (typeof value === "string") return isAddress ? [value] : [];
+  if (Array.isArray(value)) return value.flatMap(one => addressesIn(one, isAddress));
+  return Object.entries(value ?? {}).flatMap(([name, one]) => addressesIn(one, name === "url" || name === "href"));
 }

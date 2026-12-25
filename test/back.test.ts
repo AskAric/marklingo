@@ -105,6 +105,9 @@ describe("tables", () => {
   becomes("headers in the first column", table([th(), th(p(t("a")))], [th(p(t("b"), br, t("c"))), td(p(t("d")))]), "|                | a |\n| -------------- | - |\n| **b**<br>**c** | d |", "approximated, b c: Markdown cannot show a header outside of the first row");
   becomes("a cell in the header row", table([th(p(t("a", "strong"))), td(p(t("b")))]), "| a | b |\n| - | - |", "approximated, b: Markdown cannot show an ordinary cell in the first row");
   becomes("merged cells", table([n("tableHeader", { colspan: 2 }, p(t("a")))], [n("tableCell", { rowspan: 2 }, p(t("b"))), td(p(t("c")))], [td(p(t("d")))]), "| a |   |\n| - | - |\n| b | c |\n|   | d |", "approximated, a: Markdown cannot show merged cells", "approximated, b: Markdown cannot show merged cells");
+  for (const span of ["x", -2, 0, 1.5]) {
+    becomes(`a cell that is ${JSON.stringify(span)} wide and high, which is one cell`, table([n("tableHeader", { colspan: span, rowspan: span }, p(t("a"))), th(p(t("b")))], [td(p(t("c"))), td(p(t("d")))]), "| a | b |\n| - | - |\n| c | d |", "approximated, a: Markdown cannot show merged cells");
+  }
   becomes("numbers, widths and colors", { ...table([n("tableHeader", { colwidth: [90], background: "#ffffff" }, p(t("a")))]), attrs: { isNumberColumnEnabled: true, layout: "default" } }, "| a |\n| - |", "approximated, a: Markdown cannot show the numbers of the rows", "approximated, a: Markdown cannot show the width of a column", "approximated, a: Markdown cannot show the colour of a cell");
   becomes("paragraphs in a cell", table([th(p(t("a")), p(t("b"), br, br, t("c")))]), "| a<br><br>b<br><br>c |\n| ------------------- |");
   becomes("lists in a cell", table([th(p(t("a")), n("orderedList", { order: 2 }, li(p(t("b"))), li(p(t("c")), n("bulletList", {}, li(p(t("d"))))))), th(n("taskList", {}, n("taskItem", { state: "DONE" }, t("e"))))]), "| a<br>2. b<br>3. c<br>• d | • \\[x] e |\n| ------------------------ | -------- |", "approximated, b\nc\nd: Markdown cannot show a list in a table", "approximated, d: Markdown cannot show a list in a table", "approximated, e: Markdown cannot show a list in a table");
@@ -200,6 +203,14 @@ describe("a table with very many empty cells comes as its text", () => {
     assert.equal(result.markdown.replaceAll("\n\n", ""), "b".repeat(1000) + "c".repeat(1000));
     assert.deepEqual(reasons(result), [large]);
   });
+  // With one of these, the empty cells could not be counted, and a comment of 3,000 characters took all memory.
+  for (const colspan of ["x", -1e12]) {
+    it(`a merged cell after one that is ${JSON.stringify(colspan)} wide`, () => {
+      const result = adfToMarkdown({ type: "doc", version: 1, content: [table([n("tableHeader", { colspan }, p(t("b")))], [wide(1e9)])] });
+      assert.equal(result.markdown, "b\n\na");
+      assert.equal(reasons(result).at(-1), large);
+    });
+  }
   it("just not too many", () => assert.deepEqual(reasons(adfToMarkdown({ type: "doc", version: 1, content: [table([wide(0x8001)])] })), ["Markdown cannot show merged cells"]));
 });
 

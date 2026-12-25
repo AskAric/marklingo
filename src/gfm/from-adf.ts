@@ -386,6 +386,12 @@ function wordsOf({ type, attrs }: AdfNode): string {
 /** How many cells of a table may be empty. Markdown writes out each of them, and one merged cell can ask for millions. */
 const MOST_EMPTY_CELLS = 0x8000;
 
+/** How many places a cell takes. Anything but a whole number from 1 on is one place: with `NaN` or less than nothing, the empty cells could not be counted. */
+function placesOf(span: unknown): number {
+  const places = Number(span ?? 1);
+  return Number.isInteger(places) && places > 0 ? places : 1;
+}
+
 /** The cells of a table where they stand. One that takes several places has nothing at the others. Nothing if too many are empty. */
 function gridOf(rows: AdfNode[]): (AdfNode | undefined)[][] | undefined {
   const grid: (AdfNode | undefined)[][] = rows.length > 0 ? rows.map(() => []) : [[]];
@@ -394,7 +400,7 @@ function gridOf(rows: AdfNode[]): (AdfNode | undefined)[][] | undefined {
     let x = 0;
     for (const cell of content) {
       while (x in grid[y]) x++;
-      const [width, height] = [cell.attrs?.colspan, cell.attrs?.rowspan].map(span => Number(span ?? 1));
+      const [width, height] = [cell.attrs?.colspan, cell.attrs?.rowspan].map(placesOf);
       const lines = grid.slice(y, y + height);
       // Known before it is filled in, as that alone can take all memory.
       empty += width * lines.length - 1;
