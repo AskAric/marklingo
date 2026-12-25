@@ -511,15 +511,30 @@ it("the page to start with sends what Jira takes, and says why there are codes f
   assert.equal(markdownToWiki("<!-- a -->").wiki, "");
 });
 
-it("the first page and README.md say what marklingo tells about their examples", () => {
-  const [inDocs, inReadme] = ["index.md", "../README.md"].map(page => [...read(page).split("\n## ")[0].matchAll(/^\| `(.+?)` \| .+ \| (.+) \|$/gm)]);
-  assert.deepEqual([inDocs.length, inReadme.length], [4, 3]);
-  const rows = [...inDocs, ...inReadme];
+it("README.md says what marklingo tells about its examples", () => {
+  const rows = [...read("../README.md").split("\n## ")[0].matchAll(/^\| `(.+?)` \| .+ \| (.+) \|$/gm)];
+  assert.equal(rows.length, 3);
   for (const [, markdown, told] of rows) {
     for (const { warnings } of [markdownToWiki(markdown), markdownToAdf(markdown)]) {
       assert.deepEqual(warnings.map(({ reason }) => reason), told.startsWith("Nothing") ? [] : [told]);
     }
   }
+});
+
+it("the picture on the first page shows what Jira makes of the Markdown, without and with marklingo", () => {
+  const markdown = "# Release 2.4\n\nRestart **after** the backup.\n\n| Step | Owner |\n| --- | --- |\n| Backup | Mia |\n| Restart | Tom |\n\nThen run `npm test`.";
+  const { wiki, warnings } = markdownToWiki(markdown);
+  assert.deepEqual(warnings, []);
+  const [without, converted] = [markdown, wiki].map(text => readWiki(text).content!);
+  assert.deepEqual([without, converted].map(nodes => nodes.map(({ type }) => type)), [["orderedList", "paragraph", "table", "paragraph"], ["heading", "paragraph", "table", "paragraph"]]);
+  const textOf = (nodes: AdfNode[]): string => nodes.map(({ text, content = [] }) => text ?? textOf(content)).join("");
+  // The comments are next to each other. Who wrote them, and the titles above them, are not from Jira.
+  const drawn = [...read("images/before-after.svg").matchAll(/<text(?: class="([^"]+)")? x="(\d+)"[^>]*>(.+?)<\/text>/g)]
+    .filter(([, looks = ""]) => !/label|name|quiet|initial/.test(looks))
+    .map(([, , x, text]) => ({ isLeft: Number(x) < 380, text: text.replaceAll(/<[^>]+>/g, "") }));
+  const inPicture = (left: boolean) => drawn.filter(({ isLeft }) => isLeft === left).map(({ text }) => text).join("").replaceAll(" ", "");
+  assert.equal(inPicture(true), `1.${textOf(without)}`.replaceAll(" ", ""));
+  assert.equal(inPicture(false), textOf(converted).replaceAll(" ", ""));
 });
 
 const CMARK = existsSync(join(root, ".cache/cmark.node"));
@@ -671,6 +686,6 @@ describe("pages", () => {
     const inMenu = rest.flatMap((item: string | { name: string }) =>
       typeof item === "string" ? [item] : ["index", ...JSON.parse(read(`${item.name}/_meta.json`))].map((name: string) => `${item.name}/${name}`));
     assert.deepEqual([first.name, inMenu.map((name: string) => `${name}.md`)], ["index", PAGES]);
-    for (const [, page] of read("index.md").matchAll(/\]\(\.\/(.+?)\)/g)) assert.ok(PAGES.includes(page), page);
+    for (const [, page] of read("index.md").matchAll(/\]\(\.\/(?!images\/)(.+?)\)/g)) assert.ok(PAGES.includes(page), page);
   });
 });
