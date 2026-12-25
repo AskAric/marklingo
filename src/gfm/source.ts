@@ -12,10 +12,14 @@ export type Newline = "break" | "space";
 export class Text {
   readonly markdown: string;
   readonly #lineStarts: number[];
+  /** The quotes in it, and the HTML with comments. The outer ones come first. */
+  protected quotes: Nodes[] = [];
+  protected commented: Nodes[] = [];
 
   constructor(markdown: string) {
     // The places the parser gives are only right for a text that it does not change any more.
-    this.markdown = plainLines(markdown.replace(/^\ufeff+/, ""));
+    // Half an emoji, as at the end of a text that was cut off, is U+FFFD on GitHub, and may not be sent.
+    this.markdown = plainLines(markdown.replace(/^\ufeff+/, "").toWellFormed());
     this.#lineStarts = [0, ...Array.from(this.markdown.matchAll(/\n/g), ({ index }) => index + 1)];
   }
 
@@ -38,22 +42,34 @@ export class Text {
 
   /** The Markdown of a node without the comments in it, which nobody was to see. */
   visible(node: Nodes): string {
-    return this.#cut(node, everything(node).filter(one => one.type === "html" && one.value.includes("<!--")));
+    return this.#cut(node, this.commented);
   }
 
   #cut(node: Nodes, commented: Nodes[]): string {
-    if (!node.position) return "value" in node ? node.value : this.markdown;
+    if (!node.position) return this.markdown;
     const { start, end } = node.position;
     let source = "";
     let at = start.offset;
     for (const { position } of commented) {
-      source += this.markdown.slice(at, position?.start.offset) + withoutComments(this.markdown.slice(position?.start.offset, position?.end.offset));
-      at = position?.end.offset;
+      const [from, to] = [position!.start.offset!, position!.end.offset!];
+      if (from < start.offset! || to > end.offset!) continue;
+      source += this.markdown.slice(at, from) + withoutComments(this.markdown.slice(from, to));
+      at = to;
     }
     source += this.markdown.slice(at, end.offset);
+    if (!source.includes("\n")) return source;
     // Lines after the first still have the markers of the quotes and items around them.
-    const indent = new RegExp(`^[ \\t>]{0,${start.column - 1}}`);
-    return source.split("\n").map((line, i) => (i ? line.replace(indent, "") : line)).join("\n").replace(/\n\s*$/, "");
+    const around = this.quotes.filter(({ position }) => position!.start.offset! < start.offset! && start.offset! < position!.end.offset!);
+    const [quotes, column] = [around.map(quote => this.#columnOf(quote)), this.#columnOf(node)];
+    const lines = source.split("\n").map((line, i) => (i ? withoutMarkers(line, quotes, column) : line));
+    return lines.slice(0, Math.max(lines.findLastIndex(line => line.trim()), 0) + 1).join("\n");
+  }
+
+  /** How far from the start of its line a node starts. */
+  #columnOf(node: Nodes): number {
+    let column = 0;
+    for (const sign of this.markdown.slice(this.#lineStarts[this.lineOf(node) - 1], node.position!.start.offset)) column += widthOf(sign, column);
+    return column;
   }
 }
 
@@ -69,6 +85,9 @@ export class Source extends Text {
   constructor(markdown: string, { joinsLists }: { joinsLists: boolean }) {
     super(markdown);
     this.parsed = parseMarkdown(this.markdown);
+    const all = everything(this.parsed);
+    this.quotes = all.filter(({ type }) => type === "blockquote");
+    this.commented = all.filter(node => node.type === "html" && node.value.includes("<!--"));
     this.original = resolve(this.parsed);
     this.root = joinsLists ? resolve(this.parsed, { join: true }) : this.original;
   }
@@ -82,3 +101,24 @@ export class Source extends Text {
 }
 
 const listsIn = (root: Root): List[] => everything(root).filter(node => node.type === "list");
+
+/** A tab goes on to the next column that can be divided by 4. */
+const widthOf = (sign: string, column: number) => (sign === "\t" ? 4 - (column % 4) : 1);
+
+/** A line without the markers of `quotes`, which start in these columns, and without the spaces before the column `end`. Any other `>` is text. */
+function withoutMarkers(line: string, quotes: number[], end: number): string {
+  let [rest, column] = [line, 0];
+  /** How much further to the right than in the first line everything is. */
+  let shift = 0;
+  const widthOfSpaces = (spaces: string) => [...spaces].reduce((width, sign) => width + widthOf(sign, column + width), 0);
+  for (const quote of quotes) {
+    const [, spaces, after] = /^([ \t]*)([^]*)$/.exec(rest)!;
+    const at = column + widthOfSpaces(spaces);
+    // After more than three spaces, a `>` is no marker.
+    if (after[0] !== ">" || at > quote + shift + 3) break;
+    [rest, column, shift] = [after.slice(1), at + 1, at - quote];
+  }
+  for (; column < end + shift && /^[ \t]/.test(rest); rest = rest.slice(1)) column += widthOf(rest[0], column);
+  // What a tab has more belongs to the text.
+  return " ".repeat(Math.max(column - end - shift, 0)) + rest;
+}

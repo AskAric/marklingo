@@ -1,7 +1,7 @@
 import { splitSpace, trim } from "../util/spaces.ts";
-import { bare, escape, hasMacro, isClear, isPlainAddress, isSimpleAddress, isSpace, SEPARATOR } from "./escape.ts";
+import { bare, escape, hasMacro, isClear, isMacro, isPlainAddress, isSimpleAddress, isSpace, SEPARATOR } from "./escape.ts";
 import type { Part } from "./escape.ts";
-import { byLink, DELIMITERS, isLevel, textOf } from "./span.ts";
+import { byLink, DELIMITERS, isLevel } from "./span.ts";
 import type { Span } from "./span.ts";
 
 /**
@@ -19,7 +19,8 @@ export function writeLine(spans: Span[], { inLink = false, inCell = false, guard
     if (!inLink && group[0]?.href !== undefined) writeLink(group, group[0].href, after);
     else group.forEach((span, j) => writeSpan(span, group[j + 1] ? firstChar(group[j + 1]) : after));
   });
-  return pieces.join("");
+  // Right before a color, a brace would open code with the brace of the color.
+  return pieces.join("").replaceAll(/(?<!\\\{)(?:\\\{)+(?=\{color:)/g, braces => bare("\\{").repeat(braces.length / 2));
 
   function put(piece: string) {
     if (piece) pieces.push(piece);
@@ -40,22 +41,28 @@ export function writeLine(spans: Span[], { inLink = false, inCell = false, guard
   function writeSpan(span: Span, after: string | undefined) {
     if (span.kind === "text") return writeText(span, after);
     const code = span.text.replace(/[{}[\]]/g, "\\$&");
-    if (inCell && (hasMacro(span.text) || (guarded && /[[!]/.test(span.text)))) add(bare(`{{${code}}}`));
-    else add(isClear(before()) && isClear(after) ? `{{${code}}}` : `{{{}${code}{}}}`);
+    if (hasMacro(span.text) || (guarded && /[[!]/.test(span.text))) add(bare(`{{${code}}}`));
+    else add(isClear(before()) && isClear(after) && !isMacro(span.text) ? `{{${code}}}` : `{{{}${code}{}}}`);
   }
 
   function writeText(span: Span, after: string | undefined) {
     const delimiters = span.formats.map(format => DELIMITERS[format]);
-    let parts = escape(span.text, { delimiters, lineStart: isStart, linkable: !inLink, inCell, after })
+    let parts = escape(span.text, { delimiters, lineStart: isStart, linkable: !inLink, after })
       .map(part => (inCell && part.escaped ? { ...part, text: part.text.replaceAll(guarded ? /\\[[|!]/g : "\\|", sign => bare(sign === "\\|" ? "|" : sign)) } : part));
-    // In 10^-3^ the symbol has to be up there as well. Escapes work there, but not for emoticons.
-    const raised = span.formats.some(isLevel);
-    const inside = ({ text, escaped }: Part) => (escaped ? text.replaceAll("\\(", `(${SEPARATOR}`).replaceAll("\\)", `${SEPARATOR})`) : text);
-    if (raised) parts = [{ text: parts.map(inside).join(""), escaped: false }];
     if (delimiters.length === 0) {
       for (const part of parts) add(part.text);
       return;
     }
+    // At the end of formatted text, a backslash would undo the sign that ends it.
+    parts = parts.flatMap(part => {
+      if (part.escaped) return [part];
+      const text = part.text.replace(/(?<![\s\\])[\s\\]+$/, "");
+      return [{ text, escaped: false }, { text: part.text.slice(text.length).replaceAll("\\", bare("\\")), escaped: true }].filter(({ text }) => text);
+    });
+    // In 10^-3^ the symbol has to be up there as well. Escapes work there, but not for emoticons.
+    const raised = span.formats.some(isLevel);
+    const inside = ({ text, escaped }: Part) => (escaped ? text.replaceAll("\\(", `(${SEPARATOR}`).replaceAll("\\)", `${SEPARATOR})`) : text);
+    if (raised) parts = [{ text: parts.map(inside).join(""), escaped: false }];
     parts.forEach((part, i) => {
       // Jira reads the inside of formatting twice, so an escape there wears off.
       // Characters that need one stay outside, unformatted.
@@ -76,9 +83,10 @@ export function writeLine(spans: Span[], { inLink = false, inCell = false, guard
 
   function writeLink(label: Span[], href: string, after: string | undefined) {
     const url = encodeAddress(href);
-    if (textOf(label) === url && isSimpleAddress(url) && label.length === 1) {
+    if (label.length === 1 && label[0].text === url && isSimpleAddress(url)) {
       const delimiters = label[0].formats.map(format => DELIMITERS[format]);
-      if (delimiters.length === 0 && isSpace(before()) && isSpace(after)) {
+      // On its own, Jira makes no link of an address that no browser could open, as in https://e.com:PORT/.
+      if (delimiters.length === 0 && isSpace(before()) && isSpace(after) && URL.canParse(url)) {
         add(url);
         return;
       }

@@ -1,7 +1,8 @@
-import type { BlockContent, Heading, ListItem, Paragraph, PhrasingContent, RootContent, Table, TableCell } from "mdast";
+import type { BlockContent, Heading, ListItem, Paragraph, PhrasingContent, RootContent, TableCell } from "mdast";
 import { hardBreak, isCode, isLinkable, merge, node as nodeOf, paragraph, text, TEXT_COLOR } from "../adf/adf.ts";
 import type { AdfMark, AdfNode } from "../adf/adf.ts";
 import { ICONS } from "../adf/icons.ts";
+import { SPACES, trim } from "../util/spaces.ts";
 import { cutAtAddresses } from "./bare.ts";
 import { DONE } from "./tasks.ts";
 import { warningOf } from "./warnings.ts";
@@ -18,9 +19,7 @@ export function treeOf(node: AdfNode): Written {
     // An image has a width and a height, but only one size.
     if (last?.reason !== one.reason || last.source !== source) warnings.push(one);
   });
-  const tree = writer.blocks([node]);
-  writer.signTasks(tree);
-  return { tree, warnings };
+  return { tree: writer.blocks([node]), warnings };
 }
 
 /** The text of every block that has some. It takes no stack, so it works for blocks of any depth. */
@@ -30,10 +29,10 @@ export function textsOf(nodes: AdfNode[]): string[] {
   let isInLine = false;
   while (open.length > 0) {
     const node = open.pop()!;
-    const { type, text = type === "hardBreak" ? " " : wordsOf(node), content = [] } = node;
+    const { type, text = type === "hardBreak" ? " " : wordsOf(node), content } = node;
     if (text) texts.push(isInLine ? texts.pop() + text : text);
     isInLine = INLINE.has(type) && (isInLine || text !== "") && INLINE.has(open.at(-1)?.type ?? "");
-    open.push(...content.toReversed());
+    open.push(...(content ?? []).toReversed());
   }
   return texts.map(text => text.replaceAll(/\s+/g, " ").trim()).filter(Boolean);
 }
@@ -49,10 +48,22 @@ const INLINE = new Set(["text", "hardBreak", "emoji", "mention", "date", "status
 /** Icons that have an emoji of the same shape, but not of the same color. */
 const LIKE_ICONS: Record<string, string> = { ":light_bulb_off:": "💡", ":red_star:": "⭐", ":green_star:": "⭐", ":blue_star:": "⭐" };
 
+/** An icon may have any name, also `constructor`, which every object has. */
+const named = (icons: Record<string, string>, name: string) => (Object.hasOwn(icons, name) ? icons[name] : undefined);
+
 /** The attributes that are written, and those nobody sees. */
 const KNOWN = new Set(["level", "language", "order", "state", "href", "url", "alt", "text", "type", "id", "localId", "uniqueId", "collection", "occurrenceKey", "widthType"]);
+/** Marks that nobody sees. */
+const UNSEEN = new Set(["dataConsumer", "fragment"]);
 /** Values that change nothing. 200 by 183 is what Atlassian's parser says of an image without a size. */
 const PLAIN: Record<string, unknown> = { colspan: 1, rowspan: 1, "mediaSingle layout": "center", "media width": 200, "media height": 183 };
+
+/** The box of a task, where it can only be text. */
+const boxOf = (isDone: boolean) => (isDone ? "[x]" : "[ ]");
+/** GitHub takes a task with `[x]` anywhere in its first line for done. */
+const isReadAsDone = (isDone: boolean, children: PhrasingContent[]) => isDone || DONE.test(writeMarkdown({ type: "root", children: [{ type: "paragraph", children }] }).split("\n", 1)[0]);
+/** GitHub knows a task only by a marker at the start of its line. So there is none in a quote, or after another marker, as in `- - [x] a`. */
+type Place = "line" | "marker" | "quote";
 
 type Block = RootContent & BlockContent;
 /** Whether the text of a cell is bold where it says so, everywhere, or nowhere, because a header is bold already. */
@@ -60,44 +71,20 @@ type Bold = "own" | "all" | "none";
 
 class Writer {
   private readonly warn: Warn;
-  /** Those that Jira shows with a box to tick, and not only with a sign, and their text. */
-  private readonly tasksInJira = new Map<ListItem, string>();
 
   constructor(warn: Warn) {
     this.warn = warn;
   }
 
-  blocks(nodes: AdfNode[]): Block[] {
-    return nodes.flatMap(node => this.simplify(node)).flatMap(node => this.block(node));
-  }
-
-  /**
-   * GitHub knows a task only by the marker at the start of its line, so there is none in a quote or in `- - [x] a`,
-   * and takes one with `[x]` anywhere in that line for done. Where that goes wrong, a task gets the sign for its box.
-   */
-  signTasks(blocks: Block[], isInQuote = false, isInItem = false) {
-    for (const [i, block] of blocks.entries()) {
-      if (block.type === "blockquote") this.signTasks(block.children as Block[], true);
-      if (block.type !== "list") continue;
-      for (const [j, item] of block.children.entries()) {
-        const [head] = item.children;
-        if (item.checked != null && head.type === "paragraph") {
-          const isFirst = !isInQuote && !(isInItem && i === 0 && j === 0);
-          const isReadAsDone = item.checked || DONE.test(writeMarkdown({ type: "root", children: [head] }).split("\n", 1)[0]);
-          if (!isFirst || isReadAsDone !== item.checked) {
-            head.children.unshift({ type: "text", value: item.checked ? "☑ " : "☐ " });
-            item.checked = null;
-            if (this.tasksInJira.has(item)) this.warn("taskItem", this.tasksInJira.get(item)!);
-          }
-        }
-        this.signTasks(item.children as Block[], isInQuote, true);
-      }
-    }
+  blocks(nodes: AdfNode[], place: Place = "line"): Block[] {
+    const out: Block[] = [];
+    for (const node of nodes.flatMap(node => this.simplify(node))) out.push(...this.block(node, place === "marker" && out.length > 0 ? "line" : place));
+    return out;
   }
 
   /** Warns of what is set on a node or mark and has no place in Markdown. */
   private checkLook({ type, attrs = {}, ...rest }: AdfNode | AdfMark, source: () => string) {
-    if ("marks" in rest) for (const mark of rest.marks ?? []) this.warn(mark.type, source());
+    if ("marks" in rest) for (const { type } of rest.marks ?? []) if (!UNSEEN.has(type)) this.warn(type, source());
     for (const [name, value] of Object.entries(attrs)) {
       if (KNOWN.has(name) || name.startsWith("__")) continue;
       if (value == null || ["", false, "default", PLAIN[name], PLAIN[`${type} ${name}`]].includes(value as string)) continue;
@@ -122,13 +109,17 @@ class Writer {
       case "mediaSingle":
       case "mediaGroup": {
         const hasImage = content.some(isImage);
+        const { marks = [], ...rest } = node;
+        const links = marks.filter(mark => mark.type === "link");
+        // A link on it is one on the image in it.
+        if (links.length > 0) return this.simplify({ ...rest, marks: marks.filter(mark => mark.type !== "link"), content: content.map(child => (child.type === "media" ? { ...child, marks: [...(child.marks ?? []), ...links] } : child)) });
         if (hasImage) this.checkLook(node, () => sourceOf(node));
         // Files stand next to each other, but every image has a line of its own.
         return !hasImage && content.every(child => child.type === "media") ? [paragraph(content)] : content.flatMap(child => this.simplify(child));
       }
       case "taskList":
         this.checkLook(node, () => sourceOf(node));
-        return [nodeOf("bulletList", this.tasks(content))];
+        return [nodeOf("bulletList", this.taskItems(content))];
       case "decisionList":
         this.warn(type, sourceOf(node));
         return [nodeOf("bulletList", content.map(item => nodeOf("listItem", [paragraph(item.content ?? [])])))];
@@ -146,25 +137,26 @@ class Writer {
     }
   }
 
-  /** Tasks as Jira's wiki markup has them. In ADF, a list in a list stands next to the task it belongs to. */
-  private tasks(nodes: AdfNode[]): AdfNode[] {
+  /** Tasks as items of a list. In ADF, a list in a list stands next to the task it belongs to. */
+  private taskItems(nodes: AdfNode[]): AdfNode[] {
     const items: AdfNode[] = [];
     for (const node of nodes) {
       const content = node.content ?? [];
       if (node.type === "taskList") {
-        items.push(nodeOf("listItem", [...(items.pop()?.content ?? []), node]));
+        const last = items.pop();
+        items.push(nodeOf("listItem", [...(last?.content ?? []), node], last?.attrs));
         continue;
       }
       this.checkLook(node, () => sourceOf(node));
-      // A `taskItem` holds text, and a `blockTaskItem` paragraphs.
-      const [line, rest] = content[0]?.type === "paragraph" ? [content[0].content ?? [], content.slice(1)] : [content, []];
-      if (isBlank(line)) this.warn("emptyTask", sourceOf(node));
-      items.push(nodeOf("listItem", [paragraph([text(node.attrs?.state === "DONE" ? "☑ " : "☐ "), ...line]), ...rest], { __task: true }));
+      // A `taskItem` holds text, and a `blockTaskItem` blocks.
+      const [first, ...rest] = content[0]?.type === "paragraph" || (content.length > 0 && node.type === "blockTaskItem") ? content : [paragraph(content)];
+      const blocks = this.simplify(first);
+      items.push(nodeOf("listItem", [...(blocks[0]?.type === "paragraph" ? [] : [paragraph([])]), ...blocks, ...rest], { __isDone: node.attrs?.state === "DONE" }));
     }
     return items;
   }
 
-  private block(node: AdfNode): Block[] {
+  private block(node: AdfNode, place: Place): Block[] {
     const content = node.content ?? [];
     switch (node.type) {
       case "paragraph":
@@ -186,35 +178,42 @@ class Writer {
           this.warn("orderedList order", sourceOf(node));
           start = 1;
         }
-        return [{ type: "list", ordered, start: ordered ? start : null, spread: false, children: content.map(item => this.item(item)) }];
+        return [{ type: "list", ordered, start: ordered ? start : null, spread: false, children: content.map((item, i) => this.item(item, place === "marker" && i > 0 ? "line" : place)) }];
       }
       case "blockquote":
-        return [{ type: "blockquote", children: this.blocks(content) }];
+        return [{ type: "blockquote", children: this.blocks(content, "quote") }];
       case "table":
-        return [this.table(content)];
+        return this.table(node);
       default:
         throw new Error(`No Markdown for ${node.type}`);
     }
   }
 
-  private item(item: AdfNode): ListItem {
+  private item(item: AdfNode, place: Place): ListItem {
     this.checkLook(item, () => sourceOf(item));
-    const [head, ...rest] = item.content ?? [];
-    const [start, ...others] = (head?.type === "paragraph" && head.content) || [];
-    const box = start?.type === "text" && !start.marks?.length ? /^[☑☐](?= )/.exec(start.text!)?.[0] : undefined;
-    const line = [text(start?.text?.slice(2) ?? ""), ...others];
-    const end = line.findIndex(node => node.type === "hardBreak");
+    const { attrs, content = [] } = item;
+    if (attrs?.__isDone === undefined) return { type: "listItem", spread: false, children: this.blocks(content, place === "quote" ? place : "marker") };
+    const isDone = attrs.__isDone as boolean;
+    const [head, ...rest] = content;
+    const line = this.inline(head.content ?? []);
     // Markdown has no checkbox without text next to it.
-    if (!box || isBlank(line.slice(0, end < 0 ? undefined : end))) return { type: "listItem", spread: false, children: this.blocks(item.content ?? []) };
-    const task: ListItem = { type: "listItem", spread: false, checked: box === "☑", children: this.blocks([{ ...head, content: line }, ...rest]) };
-    if (item.attrs?.__task) this.tasksInJira.set(task, sourceOf(nodeOf("paragraph", line)));
-    return task;
+    const isTask = place === "line" && line.length > 0 && line[0].type !== "break" && isReadAsDone(isDone, line) === isDone;
+    if (!isTask) {
+      this.warn(line.length > 0 ? "taskItem" : "emptyTask", sourceOf(head));
+      line.unshift({ type: "text", value: boxOf(isDone) + (line.length > 0 ? " " : "") });
+    }
+    return { type: "listItem", spread: false, checked: isTask ? isDone : null, children: [...paragraphOf(line), ...this.blocks(rest, place === "quote" ? place : "line")] };
   }
 
   /** A Markdown table always has a header, so one without gets an empty one. */
-  private table(rows: AdfNode[]): Table {
+  private table(table: AdfNode): Block[] {
+    const rows = table.content ?? [];
     for (const node of rows.flatMap(row => [row, ...(row.content ?? [])])) this.checkLook(node, () => sourceOf(node));
     const grid = gridOf(rows);
+    if (!grid) {
+      this.warn("largeTable", sourceOf(table));
+      return plainTree([table]) as Block[];
+    }
     const hasHeader = grid[0].some(cell => cell?.type === "tableHeader");
     if (!hasHeader) this.warn("noHeader", textsOf(rows).join("\n"));
     const cells = grid.map((row, i) => row.map((cell): TableCell => {
@@ -225,7 +224,7 @@ class Writer {
       return { type: "tableCell", children: inOneLine(children) };
     }));
     if (!hasHeader) cells.unshift(grid[0].map(() => ({ type: "tableCell", children: [] })));
-    return { type: "table", children: cells.map(children => ({ type: "tableRow", children })) };
+    return [{ type: "table", children: cells.map(children => ({ type: "tableRow", children })) }];
   }
 
   /** A cell is one line of Markdown, so its blocks become lines with breaks between them. */
@@ -257,7 +256,10 @@ class Writer {
       case "orderedList":
         return joined(content.map((item, i) => {
           const label = type === "bulletList" ? "• " : `${Number(attrs.order ?? 1) + i}. `;
-          return [{ type: "text", value: label }, ...this.cell(item.content ?? [], bold)];
+          const isDone = item.attrs?.__isDone as boolean | undefined;
+          const line = this.cell(item.content ?? [], bold);
+          if (isDone !== undefined && !sourceOf(item.content![0])) this.warn("emptyTask", sourceOf(item));
+          return [{ type: "text", value: label + (isDone === undefined ? "" : `${boxOf(isDone)} `) }, ...line];
         }));
       case "table":
         return joined(content.flatMap(row => row.content ?? []).map(cell => this.cell(cell.content ?? [], bold)));
@@ -269,21 +271,20 @@ class Writer {
   /** `bold` is for a line in a table. */
   private inline(content: AdfNode[], bold?: Bold): PhrasingContent[] {
     const simple = content.flatMap(node => this.simplifyInline(node));
-    const nodes = joinCode(merge(bold ? simple.map(node => this.forCell(node, bold)) : simple)).flatMap(node => this.linkAddresses(node));
+    const nodes = joinCode(merge(bold ? this.forCell(simple, bold) : simple)).flatMap(node => this.linkAddresses(node));
     return isBlank(nodes) ? [] : nest(trimLines(nodes));
   }
 
-  private forCell(node: AdfNode, bold: Bold): AdfNode {
-    if (node.type !== "text") return node;
-    let marks = node.marks ?? [];
-    if (bold !== "own") marks = marks.filter(mark => mark.type !== "strong");
-    if (bold === "all") marks = [...marks, { type: "strong" }];
-    // In a table, code cannot show a backslash before a bar.
-    if (isCode(node) && node.text!.includes("\\|")) {
+  private forCell(nodes: AdfNode[], bold: Bold): AdfNode[] {
+    const strong = bold === "all" ? [{ type: "strong" }] : [];
+    const inBold = bold === "own" ? nodes : nodes.map(node => (node.type === "text" ? { ...node, marks: [...(node.marks ?? []).filter(mark => mark.type !== "strong"), ...strong] } : node));
+    // Only now it is clear which code stands next to each other, and becomes one.
+    return merge(inBold).map(node => {
+      if (!isCode(node) || !node.text!.includes("\\|")) return node;
+      // In a table, code cannot show a backslash before a bar.
       this.warn("codeInCell", node.text!);
-      marks = marks.filter(mark => mark.type !== "code");
-    }
-    return { ...node, marks };
+      return { ...node, marks: node.marks!.filter(mark => mark.type !== "code") };
+    });
   }
 
   /** Reduces what stands in a line to text, line breaks and images. */
@@ -292,13 +293,13 @@ class Writer {
     if (type === "hardBreak") return [hardBreak];
     const marks = this.marksOf(node);
     // A renderer may show a line ending as a space or as a line break.
-    const shown = (value: unknown, all = marks) => [text(String(value).replace(/[ \t]*[\r\n]+[ \t]*/g, " "), all)];
+    const shown = (value: unknown, all = marks) => [text(String(value ?? "").replace(/(?<![ \t])[ \t]*\n[ \t\n]*/g, " "), all)];
     if (type === "text") return shown(node.text);
     if (type === "emoji") {
       const name = String(attrs.shortName ?? "");
-      const same = ICONS[name] ?? (/^:.*:$/.test(String(attrs.text || "::")) ? undefined : attrs.text);
-      if (!same) this.warn(name in LIKE_ICONS ? "iconColor" : type, name || type);
-      return shown(same ?? LIKE_ICONS[name] ?? name);
+      const same = named(ICONS, name) ?? (/^:.*:$/.test(String(attrs.text || "::")) ? undefined : attrs.text);
+      if (!same) this.warn(named(LIKE_ICONS, name) ? "iconColor" : type, name || type);
+      return shown(same ?? named(LIKE_ICONS, name) ?? name);
     }
     if (isImage(node)) {
       this.checkLook({ type, attrs }, () => sourceOf(node));
@@ -328,13 +329,16 @@ class Writer {
       const { attrs } = mark;
       const type = mark.type === "subsup" ? String(attrs?.type) : mark.type;
       if (type === "textColor" && String(attrs?.color).toLowerCase() === TEXT_COLOR) return [];
-      if (!MARKS.includes(type)) this.warn(type, text);
-      else this.checkLook(mark, () => text);
-      if (type !== "link") return [{ type }];
+      if (UNSEEN.has(type)) return [];
       const href = String(attrs?.href ?? "");
-      if (!isLinkable(href)) this.warn("link", href || text);
+      if (type === "link" && !isLinkable(href)) {
+        this.warn(type, href || text);
+        return [];
+      }
+      if (MARKS.includes(type)) this.checkLook(mark, () => text);
+      else this.warn(type, text);
       // The same address, but a bar would end a cell.
-      return isLinkable(href) ? [{ type, attrs: { href: href.replaceAll("|", "%7C") } }] : [];
+      return [type === "link" ? { type, attrs: { href: href.replaceAll("|", "%7C") } } : { type }];
     });
     return MARKS.flatMap(type => kept.find(mark => mark.type === type) ?? []);
   }
@@ -357,7 +361,8 @@ const isImage = ({ type, attrs }: AdfNode) => type === "media" && /^http/i.test(
 const isBlank = (nodes: AdfNode[]) => nodes.every(({ type, text }) => type === "hardBreak" || (type === "text" && !/[^ \t\r\n\f\u200b]/.test(text!)));
 const textIn = (node: AdfNode): string => node.text ?? (node.content ?? []).map(textIn).join("");
 /** What a node says itself, besides what is in it. */
-function wordsOf({ type, attrs = {} }: AdfNode): string {
+function wordsOf({ type, attrs }: AdfNode): string {
+  attrs ??= {};
   switch (type) {
     case "mention":
       return String(attrs.text || `@${String(attrs.id ?? "").replace(/^accountid:/, "")}`);
@@ -378,34 +383,43 @@ function wordsOf({ type, attrs = {} }: AdfNode): string {
   }
 }
 
-/** The cells of a table where they stand. One that takes several places has nothing at the others. */
-function gridOf(rows: AdfNode[]): (AdfNode | undefined)[][] {
+/** How many cells of a table may be empty. Markdown writes out each of them, and one merged cell can ask for millions. */
+const MOST_EMPTY_CELLS = 0x8000;
+
+/** The cells of a table where they stand. One that takes several places has nothing at the others. Nothing if too many are empty. */
+function gridOf(rows: AdfNode[]): (AdfNode | undefined)[][] | undefined {
   const grid: (AdfNode | undefined)[][] = rows.length > 0 ? rows.map(() => []) : [[]];
+  let empty = 0;
   for (const [y, { content = [] }] of rows.entries()) {
     let x = 0;
     for (const cell of content) {
       while (x in grid[y]) x++;
       const [width, height] = [cell.attrs?.colspan, cell.attrs?.rowspan].map(span => Number(span ?? 1));
-      for (const line of grid.slice(y, y + height)) for (let i = x; i < x + width; i++) line[i] = undefined;
+      const lines = grid.slice(y, y + height);
+      // Known before it is filled in, as that alone can take all memory.
+      empty += width * lines.length - 1;
+      if (empty > MOST_EMPTY_CELLS) return undefined;
+      for (const line of lines) for (let i = x; i < x + width; i++) line[i] = undefined;
       grid[y][x] = cell;
     }
   }
-  const width = Math.max(1, ...grid.map(row => row.length));
+  const width = grid.reduce((most, row) => Math.max(most, row.length), 1);
+  if (rows.reduce((count, { content = [] }) => count + width - content.length, 0) > MOST_EMPTY_CELLS) return undefined;
   return grid.map(row => Array.from({ length: width }, (_, x) => row[x]));
 }
 
 /** Drops the ordinary spaces at both ends of every line, and the empty lines at the end. Those at the start stay, but not what stands in them. */
 function trimLines(nodes: AdfNode[]): AdfNode[] {
-  const trimStarts = (nodes: AdfNode[], spaces: RegExp) => {
+  const trimStarts = (nodes: AdfNode[], edge: "start" | "end") => {
     let isStart = true;
     return nodes.flatMap(node => {
-      const text = isStart ? node.text?.replace(spaces, "") : node.text;
+      const text = isStart && node.text ? trim(node.text, SPACES, { start: edge === "start", end: edge === "end" }) : node.text;
       if (node.type === "text" && !text) return [];
       isStart = node.type === "hardBreak";
       return node.type === "text" ? [{ ...node, text }] : [node];
     });
   };
-  const lines = trimStarts(trimStarts(nodes, /^[ \t\r\n\f]+/).reverse(), /[ \t\r\n\f]+$/).reverse();
+  const lines = trimStarts(trimStarts(nodes, "start").reverse(), "end").reverse();
   const text = lines.findIndex(node => !isBlank([node]));
   const start = lines.findLastIndex((node, i) => i < text && node.type === "hardBreak") + 1;
   return [...lines.slice(0, start).filter(node => node.type === "hardBreak"), ...lines.slice(start, lines.findLastIndex(node => node.type !== "hardBreak") + 1)];

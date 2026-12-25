@@ -1,10 +1,27 @@
 // What a Markdown tree means.
-import type * as Md from "mdast";
 import type { Nodes, Root } from "mdast";
 import { isComment, isLineBreak } from "../gfm/html.ts";
 import type { Newline } from "../gfm/source.ts";
-import { block, cellOf, code, expect, image, isLink, link, listItem, newLine, paragraph, quote, shows, space, table, unknown } from "./blocks.ts";
-import type { Line, Meaning, Part } from "./blocks.ts";
+import { block, cellOf, code, expect, image, isLink, link, listItem, newLine, paragraph, quote, space, table, unknown } from "./blocks.ts";
+import type { Meaning, Part } from "./blocks.ts";
+
+/** All that a node has but its place. No parser here sets `data`. */
+type Attributes<Node> = Record<Exclude<keyof Node, "type" | "position" | "data">, true>;
+/** The nodes that have a meaning here. Fails to compile if something one of them has is not listed. What is not read below shows nothing. */
+const KNOWN: { [Node in Nodes as Node["type"]]?: Attributes<Node> } = {
+  paragraph: { children: true }, heading: { children: true, depth: true }, thematicBreak: {}, blockquote: { children: true },
+  code: { value: true, lang: true, meta: true }, definition: { identifier: true, label: true, url: true, title: true },
+  list: { children: true, ordered: true, start: true, spread: true }, listItem: { children: true, checked: true, spread: true },
+  table: { children: true, align: true }, tableRow: { children: true }, tableCell: { children: true },
+  text: { value: true }, inlineCode: { value: true }, html: { value: true }, break: {}, link: { children: true, url: true, title: true }, image: { url: true, alt: true, title: true },
+  strong: { children: true }, emphasis: { children: true }, delete: { children: true }, underline: { children: true }, subscript: { children: true }, superscript: { children: true },
+};
+
+/** Throws at what would be passed over otherwise. */
+function knownOnly(node: Nodes) {
+  const known: Record<string, true | undefined> = { type: true, position: true, ...(KNOWN[node.type] ?? unknown(node)) };
+  for (const [name, value] of Object.entries(node)) if (value != null && known[name] !== true) throw new Error(`Unknown attribute ${node.type}.${name}`);
+}
 
 /** `newline` is what a line ending inside a paragraph means. Expects `resolve` to have run. */
 export function ofMarkdown(root: Root, newline: Newline): Meaning[] {
@@ -12,142 +29,85 @@ export function ofMarkdown(root: Root, newline: Newline): Meaning[] {
 }
 
 function blockOf(node: Nodes, newline: Newline): Meaning[] {
+  knownOnly(node);
   switch (node.type) {
-    case "paragraph": {
-      const { type, position, children, ...rest } = node;
-      nothingElse(rest);
-      return paragraph(phrases(children, [], newline));
-    }
-    case "heading": {
-      const { type, position, children, depth, ...rest } = node;
-      nothingElse(rest);
-      return block("h", phrases(children, [], newline), depth);
-    }
-    case "code": {
-      const { type, position, value, lang, meta, ...rest } = node;
-      nothingElse(rest);
-      return [code(value, lang ?? "")];
-    }
-    case "definition": {
+    case "paragraph":
+      return paragraph(phrases(node.children, [], newline));
+    case "heading":
+      return block("h", phrases(node.children, [], newline), node.depth);
+    case "code":
+      return [code(node.value, node.lang ?? "")];
+    case "definition":
       // It shows nothing itself. `resolve` has put the address where it is used.
-      const { type, position, identifier, label, url, title, ...rest } = node;
-      nothingElse(rest);
       return [];
-    }
-    case "thematicBreak": {
-      const { type, position, ...rest } = node;
-      nothingElse(rest);
+    case "thematicBreak":
       return [["rule"]];
-    }
-    case "blockquote": {
-      const { type, position, children, ...rest } = node;
-      nothingElse(rest);
-      return quote(children.flatMap(child => blockOf(child, newline)));
-    }
+    case "blockquote":
+      return quote(node.children.flatMap(child => blockOf(child, newline)));
     case "list": {
-      const { type, position, children, ordered, start, spread, ...rest } = node;
-      nothingElse(rest);
-      const items = children.map((item): Meaning => {
-        const { type, position, children, checked, spread, ...rest } = item;
-        nothingElse(rest);
-        expect(type, "listItem");
-        const blocks = children.flatMap(child => blockOf(child, newline));
-        return checked == null ? listItem(blocks, "none") : listItem(task(checked, blocks), "checkbox");
+      const items = node.children.map((item): Meaning => {
+        expect(item.type, "listItem");
+        knownOnly(item);
+        return listItem(item.children.flatMap(child => blockOf(child, newline)), item.checked);
       });
-      return [ordered ? ["ol", start ?? 1, ...items] : ["ul", ...items]];
+      return [node.ordered ? ["ol", node.start ?? 1, ...items] : ["ul", ...items]];
     }
     case "table": {
-      const { type, position, children, align, ...rest } = node;
-      nothingElse(rest);
-      return [table(children.map((row, i) => {
-        const { type, position, children, ...rest } = row;
-        nothingElse(rest);
-        expect(type, "tableRow");
-        return children.flatMap((cell, j): Meaning[] => {
-          const { type, position, children, ...rest } = cell;
-          nothingElse(rest);
-          expect(type, "tableCell");
+      const width = node.children[0].children.length;
+      return [table(node.children.map((row, i) => {
+        expect(row.type, "tableRow");
+        knownOnly(row);
+        return row.children.flatMap((cell, j): Meaning[] => {
+          expect(cell.type, "tableCell");
+          knownOnly(cell);
           // GFM leaves out the cells that the header does not have.
-          return j < node.children[0].children.length ? [cellOf(i === 0, paragraph(phrases(children, [], newline)))] : [];
+          return j < width ? [cellOf(i === 0, paragraph(phrases(cell.children, [], newline)))] : [];
         });
-      }), align ?? [])];
+      }), node.align ?? [])];
     }
-    case "html": {
+    case "html":
       // A comment or line break alone shows nothing. All other HTML is unknown.
       phrases([node], [], newline);
       return [];
-    }
     default:
-      return unknown(node satisfies Md.PhrasingContent | Md.Definition | Md.FootnoteDefinition | Md.ListItem | Md.Root | Md.TableCell | Md.TableRow | Md.Yaml);
+      return unknown(node);
   }
 }
 
+const MARKS = { strong: "strong", emphasis: "em", delete: "strike", underline: "underline", subscript: "sub", superscript: "sup" };
+const isRaised = (mark: string) => mark === "sub" || mark === "sup";
+
 function phrases(nodes: Nodes[], marks: string[], newline: Newline): Part[] {
   return nodes.flatMap((node): Part[] => {
+    knownOnly(node);
     switch (node.type) {
       case "text": {
-        const { type, position, value, ...rest } = node;
-        nothingElse(rest);
         const end = newline === "break" ? newLine : { ...space, marks };
-        return value.split(/\r?\n/).flatMap((text, i) => (i === 0 ? [{ text, marks }] : [end, { text, marks }]));
+        return node.value.split(/\r?\n/).flatMap((text, i) => (i === 0 ? [{ text, marks }] : [end, { text, marks }]));
       }
-      case "inlineCode": {
-        const { type, position, value, ...rest } = node;
-        nothingElse(rest);
-        return [{ text: value.replaceAll("\n", " "), marks: [...marks, "code"] }];
-      }
-      case "break": {
-        const { type, position, ...rest } = node;
-        nothingElse(rest);
+      case "inlineCode":
+        return [{ text: node.value, marks: [...marks, "code"] }];
+      case "break":
         return [newLine];
-      }
       case "strong":
       case "emphasis":
       case "delete":
-      case "underline": {
-        const { type, position, children, ...rest } = node;
-        nothingElse(rest);
-        return phrases(children, [...marks, { strong: "strong", emphasis: "em", delete: "strike", underline: "underline" }[type]], newline);
-      }
+      case "underline":
       case "subscript":
       case "superscript": {
-        const { type, position, children, ...rest } = node;
-        nothingElse(rest);
-        if (marks.includes("sub") || marks.includes("sup")) return unknown(node); // It is higher or lower still.
-        return phrases(children, [...marks, type === "subscript" ? "sub" : "sup"], newline);
+        const mark = MARKS[node.type];
+        // In another one, it is higher or lower still.
+        return isRaised(mark) && marks.some(isRaised) ? unknown(node) : phrases(node.children, [...marks, mark], newline);
       }
-      case "image": {
-        const { type, position, url, alt, title, ...rest } = node;
-        nothingElse(rest);
-        return marks.some(isLink) ? unknown(node) : [{ text: "", marks: [], image: image(url, alt ?? "", title ?? "") }];
-      }
-      case "link": {
-        const { type, position, children, url, title, ...rest } = node;
-        nothingElse(rest);
-        return phrases(children, [...marks, link(url), ...(title ? [`title:${title}`] : [])], newline);
-      }
-      case "html": {
-        const { type, position, value, ...rest } = node;
-        nothingElse(rest);
-        if (isComment(value)) return [];
-        return isLineBreak(value) ? [newLine] : unknown(node);
-      }
+      case "image":
+        return marks.some(isLink) ? unknown(node) : [{ text: "", marks: [], image: image(node.url, node.alt ?? "", node.title ?? "") }];
+      case "link":
+        return phrases(node.children, [...marks, link(node.url), ...(node.title ? [`title:${node.title}`] : [])], newline);
+      case "html":
+        if (isComment(node.value)) return [];
+        return isLineBreak(node.value) ? [newLine] : unknown(node);
       default:
-        return unknown(node satisfies Exclude<Md.RootContent, Md.Text | Md.InlineCode | Md.Break | Md.Strong | Md.Emphasis | Md.Delete | Md.Link | Md.Html | Md.Image | Md.RootContentMap["underline" | "subscript" | "superscript"]> | Md.Root);
+        return unknown(node);
     }
   });
-}
-
-/** The content of a task, with a sign for its checkbox in front of the text. */
-function task(checked: boolean, blocks: Meaning[]): Meaning[] {
-  const label: Part = { text: checked ? "☑" : "☐", marks: [] };
-  const [head, ...rest] = blocks;
-  if (head?.[0] !== "p") return [["p", { paragraphs: [[label]] }], ...blocks];
-  const [first] = (head[1] as Line).paragraphs;
-  return [["p", { paragraphs: [[label, space, ...first.slice(first.findIndex(shows))]] }], ...rest];
-}
-
-/** Fails to compile if a node has an attribute that was not taken out before. No parser here sets `data`. */
-function nothingElse<Rest extends { data?: unknown }>(rest: Rest & Record<Exclude<keyof Rest, "data">, never>) {
-  for (const [name, value] of Object.entries(rest)) if (value != null) throw new Error(`Unknown attribute ${name}`);
 }

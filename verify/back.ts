@@ -3,7 +3,7 @@
 //   - With warnings, Markdown shows exactly what is left without the things they name, and each of
 //     them names something that is there. Where a list or another block is in a table cell, only the
 //     text and its order is checked. How that is spelled is in test/back.test.ts.
-//   - Markdown that Jira can show without any difference comes back as Markdown that means the same.
+//   - GitHub reads that Markdown as our parser does, with no exception.
 //
 // `leftOf` says what should be left. Whether Markdown shows it is what `identical` of the second opinion
 // says, for every look, link and line. It lets through what nobody can see: ordinary spaces that run
@@ -11,17 +11,18 @@
 import type { Nodes, Root } from "mdast";
 import type { AdfMark, AdfNode } from "../src/adf/adf.ts";
 import { parseMarkdown } from "../src/gfm/parse.ts";
-import { adfToMarkdown, markdownToAdf, markdownToWiki, wikiToMarkdown } from "../src/index.ts";
+import { adfToMarkdown, wikiToMarkdown } from "../src/index.ts";
 import { warningOf } from "../src/gfm/warnings.ts";
 import type { Warning } from "../src/index.ts";
 import { readWiki } from "../src/wiki/read.ts";
 import type { Check, Note } from "./check.ts";
-import { cmark } from "./cmark.ts";
-import type { CmarkNode } from "./cmark.ts";
 import { orFalse } from "./comparison.ts";
-import { DOCUMENTS, documents, lines, MARKDOWN, NARROW, sources, texts } from "./domains.ts";
+import { mixed, sources } from "./domains.ts";
 import type { Domain } from "./domains.ts";
-import { identical, notesOfAdf, notesOfMarkdown } from "./second.ts";
+import { reference } from "./reference.ts";
+import { validAdf } from "./schema.ts";
+import { address as linkOf, identical, notesOfAdf, notesOfMarkdown } from "./second.ts";
+import { hasLineEnd } from "./text.ts";
 
 type Notes = ReturnType<typeof notesOfAdf>;
 type Attributes = Record<string, any>;
@@ -40,97 +41,108 @@ const SAYS: Record<string, (attrs: Attributes) => string> = {
   mention: ({ id, text }) => text || `@${id.replace("accountid:", "")}`, date: ({ timestamp }) => new Date(Number(timestamp)).toISOString().slice(0, 10),
   status: ({ text }) => text, placeholder: ({ text }) => text, inlineExtension: ({ text }) => text, unknownInline: ({ text }) => text,
 };
-const ICONS: Record<string, string> = { ":check_mark:": "✅", ":cross_mark:": "❌", ":smile:": "🙂", ":red_star:": "⭐" };
+const ICONS: Record<string, string> = { ":check_mark:": "✅", ":cross_mark:": "❌", ":smile:": "🙂" };
 const UNSEEN = /^(__.*|localId|uniqueId|occurrenceKey|collection|id|type|widthType|text|level|language|order|state|url|alt|href)$/;
-const FILLED_IN = ["colspan=1", "rowspan=1", "layout=default", "layout=center", "width=200", "height=183"];
+const FILLED_IN = ["colspan=1", "rowspan=1", "layout=default", "mediaSingle layout=center", "width=200", "height=183", "displayMode=default"];
 
-/** Stand for a sign that starts an item, until it is clear whether GFM has a checkbox for it. */
-const BOXES: Record<string, string> = { "☑": "\ue001", "☐": "\ue002" };
-/** The same for the tasks of ADF, which have a box to tick. */
-const TASKS: Record<string, string> = { "☑": "\ue003", "☐": "\ue004" };
+/** Stand for the box of a task, until it is clear whether GFM has a checkbox for it. The last two have no text next to them. */
+const BOXES: Record<string, string> = { "\ue003": "[x]", "\ue004": "[ ]", "\ue005": "[x]", "\ue006": "[ ]" };
 
 /** These say of what they are. For the others, `source` is only more of the text around it. */
 const SAY_WHICH = new Set(["attachment", "link", "address", "emoji", "iconColor"].map(name => warningOf(name, "").reason));
 const keyOf = ({ reason, source }: Warning) => (SAY_WHICH.has(reason) ? `${reason}: ${source}` : reason);
 const lossOf = (name: string, source = "") => keyOf(warningOf(name, source));
 
-/** `isSure` is false if there is more to it than is said here. */
-function leftOf(document: AdfNode[]): { nodes: AdfNode[]; lost: Set<string>; isSure: boolean } {
+/** Whether there is more than ordinary and zero-width spaces in a line. */
+const shows = (line: AdfNode) => (line.content ?? []).some(({ type, text }) => type !== "hardBreak" && !/^[ \t\r\n\u200b]*$/.test(text ?? "a"));
+const orEmpty = (line: AdfNode): AdfNode => (shows(line) ? line : { ...line, content: [] });
+
+/** `unsure` has the numbers of the tables that hold more than is said here. Only the words of these are compared. */
+function leftOf(document: AdfNode[]): { nodes: AdfNode[]; lost: Set<string>; unsure: Set<number> } {
   const lost = new Set<string>();
-  let isSure = true;
+  const unsure = new Set<number>();
+  let tables = 0;
   const lose = (name: string, source?: string) => !lost.add(lossOf(name, source));
   let inTable = false;
   const attributes = ({ type, attrs = {} }: AdfNode | AdfMark) => {
-    for (const [name, value] of Object.entries(attrs)) if (value && !UNSEEN.test(name) && !FILLED_IN.includes(`${name}=${value}`)) lose(`${type} ${name}`);
+    for (const [name, value] of Object.entries(attrs)) if ((value || value === 0) && !UNSEEN.test(name) && ![`${name}=${value}`, `${type} ${name}=${value}`].some(one => FILLED_IN.includes(one))) lose(`${type} ${name}`);
   };
   const marksOf = ({ marks = [], text = "" }: AdfNode) => marks.filter(mark => {
     if (mark.type === "link" && !isSafe(mark.attrs?.href)) return lose("link", String(mark.attrs?.href || text));
     if (["strong", "em", "strike", "code", "link"].includes(mark.type)) return attributes(mark), true;
-    if (JSON.stringify(mark).toLowerCase().includes('"#172b4d"')) return false; // The color all text has.
+    if (mark.type === "textColor" && String(mark.attrs?.color).toLowerCase() === "#172b4d") return false; // The color all text has.
+    if (["dataConsumer", "fragment"].includes(mark.type)) return false; // Nobody sees them.
     return ["underline", "subsup"].includes(mark.type) || lose(mark.type);
   }).map(mark => (mark.type === "link" ? link(String(mark.attrs!.href)) : mark.type === "subsup" ? mark : { type: mark.type }));
   const all = (nodes: AdfNode[] = []) => nodes.flatMap(one);
   const list = (items: AdfNode[]) => n("bulletList", {}, ...items);
-  const item = (content: AdfNode[]) => {
-    const [start] = (content[0]?.type === "paragraph" && content[0].content) || [];
-    if (start?.text && !start.marks?.length) start.text = start.text.replace(/^[☑☐](?= )/, sign => BOXES[sign]);
-    return n("listItem", {}, ...content);
-  };
+  const item = (content: AdfNode[]) => n("listItem", {}, ...content);
 
   function one(node: AdfNode): AdfNode[] {
     const { type, content = [] } = node;
     const attrs: Attributes = node.attrs ?? {};
     const says = SAYS[type];
-    if (says) return lose(type), [t(says(attrs), ...marksOf(node)), ...all(content)];
+    if (says) return lose(type), [t(says(attrs) ?? "", ...marksOf(node)), ...all(content)];
     switch (type) {
       case "text":
-        // A line ending that is not a node of its own is a space.
-        return [t(node.text!.replaceAll(/[\r\n]/g, " "), ...marksOf(node))];
+        // A line ending that is not a node of its own is a space, with those around it.
+        return [t(node.text!.replaceAll(/[ \t]*[\r\n][ \t\r\n]*/g, " "), ...marksOf(node))];
       case "hardBreak":
-        return [node];
+        return [n(type)];
       case "emoji": {
         const icon = ICONS[attrs.shortName] ?? (attrs.text?.startsWith(":") ? undefined : attrs.text);
-        if (!icon || attrs.shortName === ":red_star:") lose(attrs.shortName === ":red_star:" ? "iconColor" : "emoji", attrs.shortName);
-        return [t(icon ?? attrs.shortName, ...marksOf(node))];
+        const isRed = attrs.shortName === ":red_star:";
+        if (!icon) lose(isRed ? "iconColor" : "emoji", attrs.shortName);
+        return [t(icon || (isRed ? "⭐" : attrs.shortName), ...marksOf(node))];
       }
       case "inlineCard": {
         lose(type);
-        const url = attrs.url ?? attrs.data.url;
+        const url = attrs.url ?? attrs.data?.url;
         return [t(attrs.data?.name ?? url, ...marksOf({ type, marks: [link(url)] }))];
       }
       case "blockCard":
       case "embedCard":
         lose(type);
-        return [p(t(attrs.url, link(attrs.url)))];
+        return [p(t(attrs.data?.name ?? attrs.url ?? attrs.data?.url ?? "", ...marksOf({ type, text: attrs.data?.name ?? "", marks: [link(attrs.url ?? attrs.data?.url ?? "")] })))];
       case "media":
       case "mediaInline":
-        if (isSafe(attrs.url)) {
+        if (/^http/i.test(attrs.url) && isSafe(attrs.url)) {
           attributes(node);
           const [on] = marksOf(node).filter(({ type }) => type === "link");
           return [n("mediaSingle", {}, n("media", { type: "external", url: attrs.url, alt: on ? linked(attrs.alt, on.attrs!.href) : attrs.alt }))];
         }
-        lose("attachment", attrs.alt || attrs.id || type);
-        return [t(`[${attrs.alt || attrs.id || type}] `)];
+        lose("attachment", attrs.alt || attrs.id || attrs.url || type);
+        return [t(`[${attrs.alt || attrs.id || attrs.url || type}] `, ...marksOf(node).filter((mark, i, all) => all.findIndex(({ type }) => type === mark.type) === i))];
       case "mediaSingle":
       case "mediaGroup": {
-        const media = all(content);
-        if (media[0]?.type === "text") return [p(...media)];
-        return attributes(node), media;
+        const links = (node.marks ?? []).filter(mark => mark.type === "link");
+        const media = all(content.map(child => (child.type === "media" ? { ...child, marks: [...(child.marks ?? []), ...links] } : child)));
+        if (media.every(({ type }) => type === "text")) return [p(...media)];
+        if (media.some(({ type }) => type === "mediaSingle")) attributes(node);
+        return media.map(one => (one.type === "text" ? p(one) : one));
       }
       case "panel":
         lose(type);
         return [n("blockquote", {}, ...all(content))];
       case "taskList":
+        // A list in it belongs to the task before it.
         return [list(content.map(task => {
-          if (task.content!.every(({ type, text }) => type === "hardBreak" || text?.match(/^[ \t\r\n\u200b]*$/))) lose("emptyTask");
-          return item([p(t(`${TASKS[task.attrs!.state === "DONE" ? "☑" : "☐"]} `), ...all(task.content))]);
-        }))];
+          if (task.type === "taskList") return n("inner", {}, ...one(task));
+          const [line, ...rest] = task.type === "taskItem" ? [p(...all(task.content))] : all(task.content);
+          const isEmpty = !shows(line);
+          if (isEmpty) lose("emptyTask");
+          return item([p(t(`${(isEmpty ? "\ue005\ue006" : "\ue003\ue004")[task.attrs!.state === "DONE" ? 0 : 1]} `), ...(isEmpty ? [] : line.content!)), ...rest]);
+        }).reduce<AdfNode[]>((items, next) => {
+          if (next.type !== "inner") return [...items, next];
+          const last = items.pop();
+          return [...items, item([...(last?.content ?? []), ...next.content!])];
+        }, []))];
       case "decisionList":
         lose(type);
         return [list(content.map(decision => item([p(...all(decision.content))])))];
       case "table":
-        if (inTable) isSure = false;
-        return inTable ? [n("table")] : [table(node)];
+        if (inTable) return unsure.add(tables), [n("table")];
+        return tables++, [table(node)].map(made => (unsure.has(tables) ? UNSURE : made));
       case "paragraph":
       case "heading":
       case "codeBlock":
@@ -138,19 +150,32 @@ function leftOf(document: AdfNode[]): { nodes: AdfNode[]; lost: Set<string>; isS
       case "blockquote":
       case "bulletList":
       case "orderedList": {
-        for (const mark of node.marks ?? []) lose(mark.type);
+        for (const mark of node.marks ?? []) if (mark.type !== "fragment") lose(mark.type);
         attributes(node);
         const inner = type === "codeBlock" ? content : all(content);
-        // Only ordinary and zero-width spaces show nothing.
-        const isEmpty = type === "paragraph" && content.every(({ type, text }) => type === "hardBreak" || /^[ \t\r\n\u200b]*$/.test(text ?? "a"));
-        return [n(type, { level: attrs.level, order: attrs.order, language: attrs.language }, ...(isEmpty ? [] : inner))];
+        const made = n(type, { level: attrs.level, order: attrs.order, language: attrs.language }, ...inner);
+        return [type === "paragraph" ? orEmpty(made) : made];
       }
       case "listItem":
         return attributes(node), [item(all(content))];
       default:
         lose(type);
-        return [p(t(attrs.title ?? attrs.text ?? "")), ...(content[0]?.type === "text" ? [p(...all(content))] : all(content))];
+        return [orEmpty(p(t((attrs.title ?? attrs.text ?? "").replaceAll("\n", " ")))), ...(type === "caption" || content[0]?.type === "text" ? [p(...all(content))] : all(content))];
     }
+  }
+
+  /** The code in a cell that has `\\|` in it, which Markdown can only show as text. In a header, all is bold, so that makes no code of its own. */
+  function withoutBars(line: AdfNode[], isHeader: boolean): AdfNode[] {
+    const looksOf = ({ marks = [] }: AdfNode) => marks.some(({ type }) => type === "code") && JSON.stringify(marks.filter(({ type }) => !isHeader || type !== "strong"));
+    return line.map((node, i) => {
+      const looks = looksOf(node);
+      if (!looks) return node;
+      const from = line.findLastIndex((other, j) => j < i && looksOf(other) !== looks) + 1;
+      const to = line.findIndex((other, j) => j > i && looksOf(other) !== looks);
+      if (!line.slice(from, to < 0 ? undefined : to).map(({ text }) => text).join("").includes("\\|")) return node;
+      lose("codeInCell");
+      return { ...node, marks: node.marks!.filter(({ type }) => type !== "code") };
+    });
   }
 
   /** Every row gets all of its cells, and there is a header in any case. */
@@ -160,79 +185,118 @@ function leftOf(document: AdfNode[]): { nodes: AdfNode[]; lost: Set<string>; isS
     for (const [y, row] of node.content!.entries()) for (const cell of row.content ?? []) {
       attributes(cell);
       const x = [...grid[y], undefined].findIndex(taken => !taken);
-      const { colspan = 1, rowspan = 1 } = cell.attrs as Attributes;
+      const { colspan = 1, rowspan = 1 } = (cell.attrs ?? {}) as Attributes;
       for (let i = 0; i < colspan * rowspan; i++) (grid[y + Math.floor(i / colspan)] ?? [])[x + (i % colspan)] = i === 0 ? cell : n("nothing");
     }
-    const width = Math.max(...grid.map(row => row.length));
+    const width = Math.max(1, ...grid.map(row => row.length));
     const hasHeader = grid[0].some(cell => cell?.type === "tableHeader");
     if (!hasHeader) lose("noHeader");
     if (!hasHeader) grid.unshift([]);
     return n("table", {}, ...grid.map((row, y) => n("tableRow", {}, ...Array.from({ length: width }, (_, x) => {
       const { type, content } = row[x] ?? n("nothing");
       inTable = true;
-      const blocks = all(content);
+      // In one line of Markdown, line breaks after an image only end its line.
+      const blocks = inOneLine(all(content)).map(block => ({ ...block, content: withoutBars(block.content ?? [], type === "tableHeader") }));
       inTable = false;
-      if (blocks.some(block => block.type !== "paragraph" && block.type !== "mediaSingle")) isSure = false;
+      if (blocks.some(block => block.type !== "paragraph" && block.type !== "mediaSingle")) unsure.add(tables);
       const isBold = type === "tableHeader" && y > 0;
-      const shows = JSON.stringify(blocks).match(/"text":"[^"]*[^" ]|"url"/);
-      if (shows && isBold) lose("headerInBody");
-      if (shows && type === "tableCell" && y === 0) lose("cellInHeader");
+      const isFilled = JSON.stringify(blocks).replaceAll("\\n", "").match(/"text":"[^"]*[^" ]|"url"/);
+      if (isFilled && isBold) lose("headerInBody");
+      if (isFilled && type === "tableCell" && y === 0) lose("cellInHeader");
       return n(y === 0 ? "tableHeader" : "tableCell", {}, ...(isBold ? blocks.map(block => ({ ...block, content: block.content!.map(node => (node.text ? t(node.text, ...(node.marks ?? []), "strong") : node)) })) : blocks));
     }))));
   }
-  return { nodes: all(document), lost, isSure };
+  return { nodes: all(document), lost, unsure };
+}
+
+/** What stands for a table that holds more than is said here, on both sides, so all that is around it is still compared. */
+const UNSURE = p(t("\ue200"));
+function withoutTables(root: Root, unsure: Set<number>): Root {
+  let tables = 0;
+  const without = <T extends Nodes>(node: T): T => {
+    if (node.type === "table") return (unsure.has(++tables) ? { type: "paragraph", children: [{ type: "text", value: "\ue200" }] } : node) as T;
+    return "children" in node ? { ...node, children: node.children.map(without) } : node;
+  };
+  return without(root);
+}
+
+/** The blocks of a cell, without the line breaks between an image and the next text, also if there are empty blocks between them. */
+export function inOneLine(blocks: AdfNode[]): AdfNode[] {
+  let afterImage = false;
+  return blocks.map(block => {
+    const start = (block.content ?? []).findIndex(({ type, text }) => type !== "hardBreak" && !/^[ \t\r\n\u200b]*$/.test(text ?? "a"));
+    const cut = afterImage && block.type === "paragraph";
+    afterImage = block.type === "mediaSingle" || (cut && start < 0);
+    return cut ? { ...block, content: start < 0 ? [] : block.content!.slice(start) } : block;
+  });
 }
 
 /* Whether that is what Markdown shows. */
 
-function wrongWith(shown: AdfNode[], markdown: string, warnings: Warning[]): string | undefined {
-  const { nodes, lost, isSure } = leftOf(shown);
-  const root = withLinkedImages(parseMarkdown(markdown));
+function wrongWith(document: AdfNode[], markdown: string, warnings: Warning[]): string | undefined {
+  // All kinds of line endings are the same one.
+  const plain = (value: unknown) => (typeof value === "string" ? value.replaceAll(/\r\n?/g, "\n") : value);
+  const shown = document.map(node => changed(node, node => ({ ...node, ...(node.text && { text: plain(node.text) as string }), ...(node.attrs?.alt ? { attrs: { ...node.attrs, alt: plain(node.attrs.alt) } } : {}) })));
+  const { nodes, lost, unsure } = leftOf(shown);
+  const parsed = parseMarkdown(markdown);
+  const { verdict, ours, theirs } = reference(markdown, () => parsed);
+  if (verdict !== "same") return `is read as ${ours}, and by GitHub as ${theirs}`;
+  const root = changed<Nodes>(parsed, withLinkedImage) as Root;
   const warned = new Set(warnings.map(keyOf));
-  if (isSure) {
-    const meant = withBoxes(notesOfAdf(asLetters(nodes), true), lost);
-    // GitHub reads a line ending as a line break in a comment, and as a space in a file.
-    for (const newline of ["break", "space"] as const) {
-      const isSame = orFalse(() => {
-        const seen = notesOfMarkdown(asLetters(root), newline, false);
-        for (const address of madeLinks(meant, seen)) lost.add(lossOf("address", address));
-        return identical(meant, seen);
-      });
-      if (!isSame) return `shows something else, with a line ending as a ${newline}`;
-    }
-    if (labelsIn(nodes) !== labelsIn(root)) return "has another language or description";
-    for (const one of warned) if (!lost.has(one)) return `has a needless warning ${one}`;
-  } else if (!warnings.some(({ reason }) => reason.endsWith(" in a table"))) return "has no warning for a table";
+  const compared = withoutTables(root, unsure);
+  const meant = withBoxes(notesOfAdf(nodes.map(asLetters), true), lost);
+  const letters = asLetters(compared);
+  // GitHub reads a line ending as a line break in a comment, and as a space in a file.
+  for (const newline of hasLineEnd(root) ? (["break", "space"] as const) : (["break"] as const)) {
+    const isSame = orFalse(() => {
+      const seen = notesOfMarkdown(letters, newline, false);
+      for (const address of madeLinks(meant, seen)) lost.add(lossOf("address", address));
+      return identical(meant, seen);
+    });
+    if (!isSame) return `shows something else, with a line ending as a ${newline}`;
+  }
+  if (labelsIn(nodes) !== labelsIn(compared)) return "has another language or description";
+  if (unsure.size === 0) for (const one of warned) if (!lost.has(one)) return `has a needless warning ${one}`;
+  if (unsure.size > 0 && !warnings.some(({ reason }) => reason.endsWith(" in a table"))) return "has no warning for a table";
   for (const one of lost) if (!warned.has(one)) return `has no warning ${one}`;
   return keeps(textIn(root), wordsIn(shown)) ? undefined : "lost some text";
 }
 
 /** The second opinion lets [ ] | \ be missing in links and code, and does not look at zero-width spaces. Here nothing may be missing, so they are letters. */
-const asLetters = <T>(tree: T): T => JSON.parse(JSON.stringify(tree), (key, value) =>
-  ["text", "value", "char"].includes(key) && typeof value === "string" ? value.replaceAll(/[[\]|\\]/g, sign => String.fromCharCode(0xe000 + sign.charCodeAt(0))).replaceAll("\u200b", "\ue100") : value);
+export const asLetters = <T extends AdfNode | Nodes>(tree: T): T => changed(tree, node => ("value" in node ? { ...node, value: lettersOf(node.value) } : "text" in node && node.text ? { ...node, text: lettersOf(node.text) } : node));
+const lettersOf = (text: string) => text.replaceAll(/[[\]|\\]/g, sign => String.fromCharCode(0xe000 + sign.charCodeAt(0))).replaceAll("\u200b", "\ue100");
 const asSigns = (text: string) => text.replaceAll(/[\ue000-\ue07f]/g, letter => String.fromCharCode(letter.charCodeAt(0) - 0xe000));
 
 /** The second opinion does not know a link on an image. Here it is a part of the description. */
-const linked = (alt = "", href: unknown) => `${alt} on a link to ${href}`;
-const withLinkedImages = (root: Root): Root => JSON.parse(JSON.stringify(root), (_, node) =>
-  node?.type === "link" && node.children.length === 1 && node.children[0].type === "image" ? { ...node.children[0], alt: linked(node.children[0].alt, node.url) } : node);
+const linked = (alt = "", href: unknown) => `${alt} on a link ${linkOf(String(href))}`;
+const withLinkedImage = (node: Nodes): Nodes =>
+  node.type === "link" && node.children.length === 1 && node.children[0].type === "image" ? { ...node.children[0], alt: linked(node.children[0].alt ?? undefined, node.url) } : node;
+
+/** A copy of a tree, with a change made to every node, first to those that are in others. */
+function changed<T extends AdfNode | Nodes>(node: T, change: (node: T) => T): T {
+  const inside = "children" in node ? "children" : "content";
+  const nodes = (node as Record<string, unknown>)[inside] as T[] | undefined;
+  return change(nodes ? { ...node, [inside]: nodes.map(one => changed(one, change)) } : node);
+}
 
 /**
- * A box that starts an item is a real checkbox in GFM if there is text next to it, if only the marker of the item is
- * before it in its line, and if it is not open while `[x]` is in that line.
+ * The box of a task is a real checkbox in GFM if there is text next to it, if only the marker of the item is
+ * before it in its line, and if it is not open while `[x]` is in that line. Otherwise it is text.
  */
-const withBoxes = (notes: Notes, lost: Set<string>): Notes => notes.map((note, i) => {
-  const sign = ["☑", "☐"].find(sign => [BOXES[sign], TASKS[sign]].includes(note.char));
-  if (!sign) return note;
+const withBoxes = (notes: Notes, lost: Set<string>): Notes => notes.flatMap((note, i) => {
+  const box = BOXES[note.char];
+  if (!box) return [note];
   const hasText = notes[i + 1]?.at === note.at && notes[i + 1].gap === " ";
   const length = notes.slice(i + 1).findIndex(({ at, gap }) => at !== note.at || /[^ ]/.test(gap));
   const line = notes.slice(i + 1, length < 0 ? undefined : i + 1 + length);
-  // `[x]` is a link, too, if its text is only that.
-  const text = line.map(({ char, to }, j) => (to && to !== line[j - 1]?.to ? "[" : "") + asSigns(char) + (to && to !== line[j + 1]?.to ? "]" : "")).join("");
+  // `[x]` is a link, too, if its text is only that. In the text of a link, a `]` has a backslash.
+  const text = line.map(({ char, to, looks }, j) => (to && to !== line[j - 1]?.to ? "[" : "") + (to && !looks.includes("code") && asSigns(char) === "]" ? "\\]" : asSigns(char)) + (to && to !== line[j + 1]?.to ? "]" : "")).join("");
   const isOwnLine = !note.at.includes("quote") && !(isItem(notes[i - 1]) && isItem(notes[i - 3]) && notes[i - 1].at.startsWith(notes[i - 3].at));
-  const isReal = hasText && isOwnLine && (sign === "☑" || !/\[[xX]\]/.test(text));
-  if (hasText && !isReal && note.char === TASKS[sign]) lost.add(lossOf("taskItem"));
-  return { ...note, char: sign, more: isReal ? "a real checkbox" : "" };
+  const isReal = hasText && isOwnLine && (box === "[x]" || !/\[[xX]\]/.test(text));
+  if (isReal) return [{ ...note, char: box }];
+  if (note.char < "\ue005") lost.add(lossOf("taskItem"));
+  const signs = notesOfAdf([asLetters(p(t(box)))], true);
+  return signs.map((sign, j) => (j === 0 ? note : { ...note, gap: sign.gap })).map((one, j) => ({ ...one, char: signs[j].char }));
 });
 const isItem = (note: Notes[number] | undefined) => note !== undefined && /item$/.test(note.at) && note.char === "";
 
@@ -246,12 +310,12 @@ function madeLinks(meant: Notes, shown: Notes): string[] {
   for (let i = 0; i < shown.length; i++) {
     const { to, at, looks } = shown[i];
     if (!to || meant[i]?.to !== "") continue;
-    const length = shown.slice(i).findIndex((note, j) => note.to !== to || note.at !== at || (j > 0 && note.gap !== "") || meant[i + j]?.to !== "");
+    const length = shown.slice(i).findIndex((note, j) => note.to !== to || note.at !== at || note.looks !== looks || (j > 0 && note.gap !== "") || meant[i + j]?.to !== "");
     const run = shown.slice(i, length < 0 ? undefined : i + length);
     const address = asSigns(run.map(note => note.char).join(""));
     const next = shown[i + run.length];
     const goesOn = next?.at === at && !next.gap && !next.to && next.looks === looks && (address.includes("://") ? /[\w/#%=&]/ : /\w/).test(next.char);
-    if (goesOn || !/^[!-~]+$/.test(address) || !letters(to).endsWith(letters(address))) continue;
+    if (goesOn || !/^[!-~]+$/.test(address) || !(letters(to).endsWith(letters(address)) || ["", "http://", "mailto:"].some(scheme => linkOf(scheme + address) === to))) continue;
     for (const note of run) [note.to, note.link] = ["", ""];
     made.push(address);
   }
@@ -264,23 +328,7 @@ const labelsIn = (tree: object): string => (JSON.stringify(tree).match(/"(lang|l
 /** All text of a document from Jira, whatever it is in. */
 const wordsIn = (nodes: AdfNode[]): string => nodes.map(({ type, text = "", attrs = {}, content = [] }) =>
   text + (type === "emoji" || type === "hardBreak" ? "" : `${attrs.title ?? ""}${attrs.text ?? ""}`) + wordsIn(content)).join("");
-const textIn = (node: Nodes): string => ("checked" in node && node.checked != null ? "☑☐" : "") + ("value" in node ? node.value : "alt" in node ? (node.alt ?? "") : "children" in node ? node.children.map(textIn).join("") : "");
-
-/** GitHub has to see the same texts and looks as our parser: whether `**` next to a sign makes text bold is easy to get wrong. */
-const TAGS: Record<string, string> = { strong: "strong", emphasis: "em", delete: "s" };
-const GITHUB: Record<string, string> = { strong: "strong", emph: "em", strikethrough: "s" };
-const looksIn = (nodes: CmarkNode[]): string => nodes.map(node => {
-  if (typeof node === "string") return node;
-  const [type, says, inside] = node;
-  if (type === "tasklist") return `[${says[0]}]${looksIn(inside)}`;
-  if (type in GITHUB) return `1${GITHUB[type]}${looksIn(inside)}-1${GITHUB[type]}`;
-  return ["code", "html_inline", "html_block"].includes(type) ? says[0] : type === "code_block" ? says[1] : looksIn(inside);
-}).join("").replaceAll(/\s/g, "");
-const looksOf = (node: Nodes): string => {
-  const inner = "children" in node ? node.children.map(looksOf).join("") : "value" in node ? node.value : "alt" in node ? (node.alt ?? "") : "";
-  const box = "checked" in node && node.checked != null ? (node.checked ? "[x]" : "[ ]") : "";
-  return (node.type in TAGS ? `1${TAGS[node.type]}${inner}-1${TAGS[node.type]}` : box + inner).replaceAll(/\s/g, "");
-};
+const textIn = (node: Nodes): string => ("checked" in node && node.checked != null ? (node.checked ? "[x]" : "[ ]") : "") + ("value" in node ? node.value : "alt" in node ? (node.alt ?? "") : "children" in node ? node.children.map(textIn).join("") : "");
 
 /** Whether every character of `words` is in `text`, in the same order. Which box is checked is not looked at here. */
 function keeps(text: string, words: string): boolean {
@@ -292,7 +340,7 @@ function keeps(text: string, words: string): boolean {
 
 const describe = (markdown: string, wrong: string | undefined) => wrong && `${JSON.stringify(markdown)} ${wrong}`;
 /** The library looks at what it writes, too. That it finds something is a mistake in it, or in how it looks. */
-const doubted = (warnings: Warning[]) => (warnings.some(({ reason }) => reason.startsWith("This library would")) ? "is only the text, as the library did not trust its own Markdown" : undefined);
+export const doubted = (warnings: Warning[]) => (warnings.some(({ reason }) => reason.startsWith("This library would")) ? "is only the text, as the library did not trust its own Markdown" : undefined);
 
 function wrongFromWiki(wiki: string, note: Note): string | undefined {
   const { markdown, warnings } = wikiToMarkdown(wiki);
@@ -306,23 +354,7 @@ function wrongFromAdf(json: string, note: Note): string | undefined {
   const content = JSON.parse(json) as AdfNode[];
   const { markdown, warnings } = adfToMarkdown({ type: "doc", version: 1, content });
   for (const { reason } of warnings) note(`a warning "${reason}"`, json);
-  return describe(markdown, doubted(warnings) ?? wrongWith(content, markdown, warnings) ?? (looksOf(parseMarkdown(markdown)) === looksIn(cmark(markdown)) ? undefined : "looks different on GitHub"));
-}
-
-/** There and back again, if nothing at all is reported on the way there. */
-function wrongAfterBoth(markdown: string, note: Note): string | undefined {
-  const { wiki, ...v2 } = markdownToWiki(markdown);
-  const { adf, ...v3 } = markdownToAdf(markdown);
-  for (const { reported, back } of [{ reported: v2, back: () => wikiToMarkdown(wiki) }, { reported: v3, back: () => adfToMarkdown(adf) }]) {
-    if (Object.values(reported).some(list => list.length > 0)) continue;
-    const { markdown: again, warnings } = back();
-    for (const { reason } of warnings) note(`comes back with a warning "${reason}"`, JSON.stringify(markdown));
-    if (doubted(warnings)) return `came back as ${JSON.stringify(again)}, which ${doubted(warnings)}`;
-    // Wiki markup needs a space that nobody sees for an empty line.
-    const [meant, seen] = [markdown, markdown.includes("\u200b") ? again : again.replaceAll("\u200b", "")].map(source => () => asLetters(notesOfMarkdown(asLetters(parseMarkdown(source)), "break", false)));
-    if (warnings.length === 0 && !orFalse(() => identical(meant(), seen()))) return `came back as ${JSON.stringify(again)}`;
-  }
-  return undefined;
+  return describe(markdown, doubted(warnings) ?? wrongWith(content, markdown, warnings));
 }
 
 /* What it is checked with. */
@@ -406,6 +438,12 @@ function forests(size: number): AdfNode[][] {
   });
 }
 
+/** Puts blocks next to each other and in each other, as `place` says. */
+const nested = (leaves: AdfNode[], place: number): AdfNode[] => leaves.reduceRight<AdfNode[]>((after, leaf, i) => {
+  const all = [leaf, ...after];
+  return (place >> i) % 2 === 0 ? all : [HOLDERS[(place + i) % HOLDERS.length](...all.slice(0, 2)), ...all.slice(2)];
+}, []);
+
 /** Rows of one or two cells of every kind and size. */
 const CELLS = ["tableHeader", "tableCell"].flatMap(type => [[1, 1], [2, 1], [1, 2], [2, 2]].map(([colspan, rowspan]) => n(type, { colspan, rowspan }, p(t("a")))));
 const ROWS = [...CELLS.map(cell => row(cell)), ...CELLS.flatMap(one => CELLS.map(other => row(one, other)))];
@@ -430,9 +468,12 @@ export const BACK: Check[] = [
   ...checks(wrongFromAdf, `of ${FEW_RUNS.length} texts with marks`, up(4, 3), 3, size => inPlaces(FEW_RUNS, size, LINE_PLACES.slice(0, 1))),
   ...checks(wrongFromAdf, "blocks of ADF, in each other as well", up(4), 3, size => inPlaces(forests(size), 1, [blocks => adf(...blocks)])),
   ...checks(wrongFromAdf, "rows of a table with cells of every size", [2], 2, size => inPlaces(ROWS, size, [(...rows) => lettered(adf(n("table", {}, ...rows, row(td(p(t("y"))), td(p(t("z")))))))])),
-  { name: "there and back: examples", domain: () => ({ size: DOCUMENTS.length, at: index => DOCUMENTS[index] }), wrong: wrongAfterBoth },
-  ...checks(wrongAfterBoth, `of ${MARKDOWN.length} pieces of Markdown, there and back`, up(3), 2, size => sources(MARKDOWN, size)),
-  ...checks(wrongAfterBoth, `of ${NARROW.length} characters everywhere, there and back`, up(3), 1, size => texts(NARROW, size)),
-  ...checks(wrongAfterBoth, "words and formats everywhere, there and back", up(3), 2, size => lines(size)),
-  ...checks(wrongAfterBoth, "blocks of Markdown, there and back", up(4), 3, size => documents(size)),
+  ...[10_000, 1_000_000].flatMap((size, i): Check[] => ([
+    ["wiki markup", wrongFromWiki, () => mixed(size, [...WIKI, ...WIKI_BLOCKS.map(block => `\n${block}\n`)], pieces => pieces.join(""))],
+    ["wiki markup, everywhere", wrongFromWiki, () => mixed(size, WIKI, (pieces, place) => WIKI_PLACES[place % WIKI_PLACES.length](...pieces))],
+    ["text in ADF", wrongFromAdf, () => mixed(size, [...SIGNS, ...WORDS], (pieces, place) => TEXT_PLACES[place % TEXT_PLACES.length](...pieces))],
+    ["a line of ADF", wrongFromAdf, () => mixed(size, PIECES, (pieces, place) => LINE_PLACES[place % LINE_PLACES.length](...pieces))],
+    ["blocks of ADF", wrongFromAdf, () => mixed(size, LEAVES, (leaves, place) => adf(...nested(leaves, place)))],
+    ["what the schema of ADF allows", wrongFromAdf, () => validAdf(size)],
+  ] as [string, Check["wrong"], () => Domain<string>][]).map(([what, wrong, domain]) => ({ name: `back: ${i ? "a lot of " : ""}${what} by chance`, full: i > 0, wrong, domain }))),
 ];

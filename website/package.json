@@ -10,6 +10,10 @@
   "devDependencies": {
     "@fontsource-variable/schibsted-grotesk": "^5.3.1",
     "@fontsource-variable/spline-sans-mono": "^5.3.1",
-    "@rspress/core": "^2.2.0"
+    "@rspress/core": "^2.2.0",
+    "hast-util-raw": "^9.2.2",
+    "hast-util-sanitize": "^5.0.2",
+    "hast-util-to-jsx-runtime": "^2.3.7",
+    "mdast-util-to-hast": "^13.2.2"
   }
 }

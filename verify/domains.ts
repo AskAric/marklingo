@@ -1,4 +1,5 @@
 // The Markdown the library is checked with: all of it, up to a size.
+import { readFileSync } from "node:fs";
 
 export type Domain<T> = { size: number; at: (index: number) => T };
 
@@ -80,8 +81,11 @@ const LINES: ((line: string) => string)[] = [s => s, s => `# ${s.replaceAll("\n"
 /** Every line of exactly `size` words and formats around them, in every kind of block. */
 export function lines(size: number): Domain<string> {
   const all = phrases(size);
-  return { size: all.length * LINES.length, at: index => LINES[index % LINES.length](all[Math.floor(index / LINES.length)]) + (all[Math.floor(index / LINES.length)].includes("[^1]") ? "\n\n[^1]: n" : "") };
+  return { size: all.length * LINES.length, at: index => defined(LINES[index % LINES.length](all[Math.floor(index / LINES.length)])) };
 }
+
+/** With the footnote and the address that it uses. */
+const defined = (text: string) => text + (text.includes("[^1]") && !text.includes("[^1]:") ? "\n\n[^1]: n" : "") + (text.includes("[1]") ? "\n\n[1]: https://e.com/ \"t\"" : "");
 
 function phrases(size: number): string[] {
   if (size === 0) return [""];
@@ -174,7 +178,7 @@ export function gaps(): Domain<string> {
     ...inCells.map(text => `| a | b |\n| - | :-: |\n| ${text} |`),
     ...SIDES.flatMap(one => SIDES.flatMap(two => SIDES.map(three => `| a | b | c |\n| ${one} | ${two} | ${three} |\n| **d** |\n| e | f | g |`))),
   ];
-  return { size: all.length, at: index => (all[index].includes("[^1]") && !all[index].includes("[^1]:") ? `${all[index]}\n\n[^1]: n` : all[index]) + (all[index].includes("[1]") ? "\n\n[1]: https://e.com/ \"t\"" : "") };
+  return { size: all.length, at: index => defined(all[index]) };
 }
 
 const STARTS = ["", "  ", "    ", "> ", "- "];
@@ -210,30 +214,111 @@ const IN_LONG_TEXTS = [
   ..."*_~*_~*_~a中é1 .，—()→€$\"[`\\\n\t\u00a0", "😀", "**", "__", "~~", "***", "~~~", "****", "\\*", "`c`", "![", "](x)", "](x)", "<b>", "&amp;", "<https://e.com>",
 ];
 
+/** Some numbers by chance, always the same ones for a seed: Mulberry32. */
+function chance(seed: number): (limit: number) => number {
+  return limit => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return ((mixed ^ (mixed >>> 14)) >>> 0) % limit;
+  };
+}
+
 /** Texts of 4 to 15 signs. They are too many to try them all, so this takes some by chance, but always the same ones. */
 export function longTexts(size: number): Domain<string> {
   return {
     size,
     at: index => {
-      let seed = index;
-      // Mulberry32.
-      const below = (limit: number) => {
-        seed = (seed + 0x6d2b79f5) | 0;
-        let mixed = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-        mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-        return ((mixed ^ (mixed >>> 14)) >>> 0) % limit;
-      };
+      const below = chance(index);
       return Array.from({ length: 4 + below(12) }, () => IN_LONG_TEXTS[below(IN_LONG_TEXTS.length)]).join("");
     },
   };
 }
 
+/** Every version tries other inputs. VERIFY_SEED tries others still, or the same ones again. */
+export const SEED = process.env.VERIFY_SEED ?? (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
+const FIRST = [...SEED].reduce((hash, sign) => Math.imul(hash ^ sign.codePointAt(0)!, 0x01000193), 0x811c9dc5);
+
+type Below = ReturnType<typeof chance>;
+const byChance = <Made>(size: number, make: (below: Below) => Made): Domain<Made> => ({ size, at: index => make(chance(FIRST + Math.imul(index, 0x9e3779b1))) });
+
+/** 4 to 12 pieces by chance. Some mistakes take more pieces than there is time to try all of. */
+const somePieces = <Piece>(pieces: Piece[], below: Below): Piece[] => Array.from({ length: 4 + below(9) }, () => pieces[below(pieces.length)]);
+/** Documents that are made of such pieces. `make` also gets a number to choose a place by. */
+export const mixed = <Piece, Made>(size: number, pieces: Piece[], make: (chosen: Piece[], place: number) => Made): Domain<Made> =>
+  byChance(size, below => {
+    const place = below(2 ** 16);
+    return make(somePieces(pieces, below), place);
+  });
+
+/** For `mixed`: every sign that Markdown reads specially, and whole pieces of everything it has. */
+export const MIXED = [...new Set([
+  ...MARKDOWN, ...WIDE, "\t", "+ ", "1) ", "===", "---", "***", `${FENCE}\n`, "~~~", `${FENCE}sh\n`, "    ", "  ", "> ", "- ", "## ", "| a | b |\n| - | :-: |\n", "[^1]", "\n[^1]: n", "[a]: https://e.com/ \"t\"\n", "[a][1]",
+  "&amp;", "**", "~~", "<u>", "</u>", "<kbd>", "</kbd>", "<div>\n", "www.e.com", "b@e.com", "`c`", "\\|",
+])];
+/** About half of them are only pieces, which seldom make more than one paragraph. The others are documents. */
+export const mixedMarkdown = (size: number): Domain<string> => byChance(size, below => (below(2) ? someDocument(below) : somePieces(MIXED, below).join("")));
+
+/** The inputs of the long run. It is one function, so all checks that use it share their work: see `remembered`. */
+export const A_LOT = () => mixedMarkdown(1_000_000);
+
+/** Blocks next to each other and in each other, with formatting in their lines. */
+function someDocument(below: Below): string {
+  /** How many more pieces it may have. */
+  let left = 3 + below(12);
+  const one = <T>(all: T[]): T => all[below(all.length)];
+  /** At least one, and more of them while there are pieces left. */
+  const some = (make: () => string, between: () => string): string => {
+    let out = make();
+    while (left > 0 && below(3)) out += between() + make();
+    return out;
+  };
+  const piece = (): string => (left-- > 0 && below(3) === 0 ? one(AROUND)(line()) : one(below(6) ? WORDS : MIXED));
+  const line = (): string => some(piece, () => "");
+  const row = () => `| ${line()} | ${line()} |`.replaceAll("\n", " ");
+  const leaf = (): string => one([line, line, line, () => `# ${line().replaceAll("\n", " ")}`, () => `${row()}\n| - | :-: |\n${row()}`, () => `${FENCE}sql\n${line()}\n${FENCE}`, () => one(BELOW), () => one(["[^1]: ", "[1]: https://e.com/ \"t\"", "[1]: "]) + line()])();
+  const block = (): string => (left-- > 0 && below(5) < 3 ? one(HOLDING)(blocks) : leaf());
+  const blocks = (): string => some(block, () => one(["\n", "\n\n", "\n\n"]));
+  return defined(blocks());
+}
+/** What holds blocks. Two items next to each other make a list. */
+const HOLDING: ((inside: () => string) => string)[] = [
+  inside => indent(inside(), "> ", "> "), ...["- ", "1. ", "* "].map(sign => (inside: () => string) => indent(inside(), sign)), inside => indent(inside(), "- [x] ", "  "),
+  ...["- ", "1. "].flatMap(sign => ["\n", "\n\n"].map(between => (inside: () => string) => indent(inside(), sign) + between + indent(inside(), sign))),
+];
+
 /** What the parsers read in different ways, and what is too long or too seldom for the other domains. */
 export const RARE = [
+  // An image, then something that shows nothing, then text.
+  "- ![](http://i)\n  #\n  a", "- ![](http://i)\n\n  ~~<u></u>~~\n\n  a", "![<sup>a</sup>](http://i)",
+  // In the description of an image, a comment is text.
+  "![<!-->]()", "![a <!-- b --> c]()",
   "a\n    | b |\n| - |", "a\n<br>\n| - |", "\\\n| - |", "a\n| - |\n|\nb", "| a |\n| - |\n    |", "> | a |\n> | - |\n| b |\n| - |", "- | a |\n  | - |\n| b |\n| - |",
+  "a\n:-", "| a |\n| --- |", "a | b\n- | -", "a\n    |-\n|-", "|\n|-\n|-", "[a](b\\\\|&amp;)\n|\t-\t|", "| <a b=\"\\|\"> |\n| - |", "| <https://e.com/\\|> |\n| - |", "> [a]: b\n [c]: d\n\n[c]", "> [a]: b\n[c]: d\n\n[c]", "![a\\\\|b](x)\n| - |", "a\n\t| b |\n| - |", ">\ta\n>\t\t| b |\n> | - |",
+  "<a b=c/d>", "a <a b= c/d/e f=g/h>", "> a <a b=\n> c/d>", "a <a/b>", "a <a b=\"c\"/>", "a <a b='c'/>", "a => <a/b>", "a <a b=c / d>", "<a b=c=d>", "<a b= =c>", "<a b=c  =d>", "a <a b=c>=d>", "<a b=c\n>=/d", "![ ^1]\n\n[^1]: n", "a] ![b] ![^1]\n\n[^1]: n", "![^ab]\n\n[^ab]: n", "a\n\n<!b>", "a <!B c> <!b>",
+  "<!doctype html>", "<div>\n\na <!b>", "a <!A\tb> <!B\vc> <!D\fe> <!F\ng>", "a <b\n     c>", "> a <b\n   c>",
+  // Addresses, of the web and of mail.
+  "| <a!|b@e.co> |\n| - | - |", "| <a!\\|b@e.co> |\n| - |", "<a!\\|b@e.co>", "<a!b@e.co", "<a!b@e.co c", "<a!b@e.co>c>", "hwww.e.co", "twww.e.co", "<a!@m.m> <a!@mm.mm> <a!@mmm.mmm>", "<a!@9.9> <a!@99.99> <a!@999.999>", "Mmailto:a@b.co mmailto:a@b.co", "a@b.co/c", "a\twww.e.co", "https://a.b_\tc", "https://e.co/a\tb", "a@b.1c xmpp:a@b.1c", "a@b!c.de xmpp:a@b!c.de", "a@b.co-d_e", "a-b@c.de", "+a@b.co", "zxmpp:a@b.co 9xmpp:a@b.co Axmpp:a@b.co",
+  "HTTPS://e.co FTP://e.co Http://e.co", "hhttp://e.co", "wwwxe.co", "\u0001www.e.co", "\u000bwww.e.co", "a\fwww.e.co", "https://e.co/\fa", "https://a.b_\u000b", "https://a.b_\f", "https://a.b_ \f", "\u000ewww.e.co", "https://!a", "https://-e.co", "https://",
+  "https://\u00e9.co", "https://\ud83d\ude00.co", "https://\u201ca", "https://a.b_", "https://a.b_ c", "https://a.b_ ", "https://a.b_\t", "https://a.b_\nc", "https://a.b_*c*", "a\nhttps://a.b_", "https://a.b_\n\nc", "https://_a.bc", "www.", "www. a",
+  "www.a", "https://1.2.3.4.5.6.7.8.9.a.b_.c d", "https://1.2.3.4.5.6.7.8.9.a_.b c", "https://a_b.c.d e", "https://e.co/\u000ba", "https://e.co/\u000ea", "https://e.co/&amp.", "https://e.co/&ab1;", "https://e.co/&MZ;", "https://e.co/&a;", "https://e.co/&;", "c <a!b@e.co>", "<c <a!b@e.co>", "<a.!#$%&'*+/=?^_`{|}~-b@e-f.c-9.x1>",
+  "<a!@B.CO>", "<a!@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.b>", "<a!@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.b>", "<a!@b.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa>", "<a!@b.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa>", "<a!@b->", "<a!@-b>", "<a!@b.c-> <a!@b.-c>", "<a!@b.9> <a!@b-9.c-d-e>", "<a!@b!c>", "<a!@b.c d>", "<a!@9.0b>", "<a!@b>", "<https://e.co/?a&#42;b>", "[a@b.co][c]\n\n[c]: d", "Xmailto:a@b.co",
+  "zmailto:a@b.co", "1mailto:a@b.co", "-mailto:a@b.co", "mailto:a@b.co c@d.ef", "a@b.co c@d", "xmpp:a@b.co/c-d", "a@b-c.co", "a@B.CO", "a@b.co.", "a@b.C", "xmpp:a@b.C/d", "a@b.co \\\\\\\\", "a@b.co\\!c \\/ \\: \\@ \\[ \\` \\{ \\~ d@e.fg", "a@b.co &amp; \\* c@d.ef \\_",
+  "M-a@b.co", "`mailto:a@b.co",
   "> # a\n    b\n    c", "- # a\n\n    b\n    c", "    a\n      \nb", "-\n  \n  a", "*\n\n\n*",
+  // Definitions above a table, what looks like a comment in code, a no-break space next to an image, and odd names of footnotes.
+  "[a]: https://e.com/\nb\n| c |\n| - |\n\n[a]", "[a]: https://e.com/\n[b]: https://e.com/\n| c |\n| - |", "> [a]: https://e.com/\n> b\n> | c |\n> | - |\n\n[a]: https://e.com/b\n\n[a]", "- [a]: https://e.com/\n\n  | b |\n  | - |\n- [a]",
+  "- [x] `<!-- a -->` <!-- b -->", "2. ```sh\n   <!-- a -->\n   b\n   ```", "2. ~~~<!-- a -->`b`\n# c", "![a](https://e.com/i)\u00a0", "a\n\u00a0![b](https://e.com/i)", "[^[a]: b", "[^a\nb] c", "[^a [b\nc] d",
+  // The text of a task defines a link with the name of a footnote.
+  "- [x] [^12]: b\n\n[^12]\n\n[^12]: a", "- [x] [^\u00df]: b\n\n[^\u1e9e] [^c]\n\n[^\u1e9e]: a\n\n[^c]: d",
+  // What was wrong once, and what is next to it.
+  "a <!D>", "a <!DOCTYPE html>", "a <!D1 x>", "a <!d x>", "a\n<!D>", "- `a\n b`", "- `a\n  b`", "> `a\n   b`", "> `a\n>   b`", "> - `a\n>   b`", "1. `\n  `", "a\n-|-\n-|-", "|\n-|-\n-|-", "a\n- | -\n-", "> a | b\n-|-\n> -|-",
+  "<ps:&amp;a>", "<ps:&mp;>", "<https://e.com/?a&lt;b&c>", "<a!b@e.com>", "<!@m>", "<a@b.c!>", "https://e.com/\\|a\n| b |\n| - |", "https://e.com/\\|a", "[a]\n- [x] [a]: https://e.com/", "[^1]:https://e.com/\\<!-- a -->", "[^1]:%ab@.m",
+  "www.&mp;[", "https://e.com/&mp;1", "https://e.com/a&b=1&", "https://e.com/a&amp;", "[a](https://e.com/&amp;mp;)", "[^*a*]", "||\n|-|\n|a||[^1]|\n\n[^1]:", "[^1]\n\n[^1]:", "[\\^a*b*]",
   "[^1]: n\n    [^2]: m\n    # b", "[^1]: n\n  \n    a", "> [^1]: n\n>\n>     a", "[^1]: n\n    ```\n  ", "[^a\u00a0b]: n\n\n[^a\u00a0b]",
   "[![[a](x)](y)](z)", "![a\\\nb](x)", "a \t  \nb", "**a*b****", "**A→**中", "*a~*~b", "```a b \n```",
+  // Signs at an edge of formatting or a cell, what the wiki markup would read as more, a port that is none, and what the end of a tag or a tab is.
+  "**C:\\\\dir\\\\** a", "| {\\| | b |\n| - | - |", "- {color:red}\n- :D", "- &nbsp;\n- b", "| !&#32; | b! |\n| - | - |", "https://e.com:PORT/x", "- a\n  - [ ] b\n\t```\n\t>>> x\n\t```", "aaaaaaaaaaaa <b\n    >c",
   "\u00a0www.a.b", "www.a\\_b.c d", "https://中_b.com", "https://→", "www.a_b.1.2.3.4.5.6.7.8.9.10.c", "a@b.c@d", "mailto:a@b@c.d", "_mailto:a@b.c", "xmpp:a@b.c/d", "MAILTO:a@b.c",
 ];
 

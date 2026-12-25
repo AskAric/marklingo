@@ -106,11 +106,12 @@ function joinLists(nodes: Nodes[]): Nodes[] {
   for (const node of nodes) {
     const before = out[at] as List | undefined;
     if (node.type === "list" && node.ordered) {
-      if (before && (before.start ?? 1) + before.children.length === node.start) {
+      if (before && before.children.length + 1 === node.start) {
         append(before, out.splice(at + 1), node);
         continue;
       }
-      at = out.length;
+      // One that starts late cannot be shown, and must not take along what is after it.
+      at = (node.start ?? 1) === 1 ? out.length : -1;
     } else if (!BETWEEN.has(node.type) && node.type !== "definition" && !(node.type === "html" && isComment(node.value))) at = -1;
     out.push(node);
   }

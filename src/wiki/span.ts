@@ -58,8 +58,6 @@ function freeSpaces(span: Span): Span[] {
   return [space(lead), { ...span, text: code }, space(tail)].filter(part => part.text);
 }
 
-export const textOf = (spans: Span[]) => spans.map(span => span.text).join("");
-
 /** Neighbouring spans that belong to the same link, or to none. */
 export function byLink(spans: Span[]): Span[][] {
   const groups: Span[][] = [];

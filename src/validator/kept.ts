@@ -50,7 +50,7 @@ function hiddenIn(node: Nodes, markdown: string): Range[] {
     case "code":
       return first(/^(?:```|~~~).*/g);
     case "listItem":
-      return first(node.checked == null ? /^\d+/g : /^(?:[-+*]|\d+.)\s+\[[ xX]\]/g);
+      return first(/^\d+/g);
     case "table": {
       const width = node.children[0].children.length;
       return node.children.flatMap(row => row.children.slice(width)).flatMap(({ position }): Range[] => (position ? [[position.start.offset!, position.end.offset!]] : []));

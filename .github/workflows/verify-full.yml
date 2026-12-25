@@ -35,3 +35,6 @@ jobs:
       - run: npm ci
       - run: npm run cmark
       - run: node verify/run.ts full part=${{ matrix.part }}/4
+        env:
+          # Other inputs by chance every week. All parts of one run need the same ones.
+          VERIFY_SEED: ${{ github.run_id }}

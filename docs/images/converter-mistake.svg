@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 404" width="480" height="404" role="img" aria-label="What happens if the converter forgets bold text">
+  <style>
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0f1b30 }
+    .label { font-size: 13px; font-weight: 600; fill: #55627b }
+    .big { font-size: 21px }
+    .bold { font-weight: 700 }
+    .way { fill: #55627b }
+    .page { fill: #ffffff; stroke: #d7deea }
+    .typed { fill: #eef3fb; stroke: #c3d0e6 }
+    .wrong { fill: #fdeeee; stroke: #e5a3a3 }
+    .right { fill: #eaf7ef; stroke: #8fcba6 }
+    .red { fill: #b3261e }
+    .green { fill: #17703c }
+    .line { fill: none; stroke: #8492ab; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
+    .sign { fill: none; stroke: #ffffff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round }
+    @media (prefers-color-scheme: dark) {
+      text { fill: #e7edf8 }
+      .label, .way { fill: #9fadc6 }
+      .page { fill: #0f1829; stroke: #2a3953 }
+      .typed { fill: #1a2740; stroke: #34486b }
+      .wrong { fill: #3a1b20; stroke: #8a3f45 }
+      .right { fill: #14301f; stroke: #2f7a4d }
+      .red { fill: #ff9d96 }
+      .green { fill: #7fdca3 }
+      circle.red { fill: #c0453d }
+      circle.green { fill: #2b8a52 }
+    }
+  </style>
+  <rect class="page" x=".5" y=".5" width="479" height="403" rx="10"/>
+
+  <rect class="typed" x="20" y="20" width="440" height="84" rx="8"/>
+  <text class="label" x="38" y="45">You typed</text>
+  <text class="big" x="38" y="76" id="typed">Then **wait**.</text>
+  <text x="250" y="75">The word “<tspan class="bold">wait</tspan>” is <tspan class="bold">bold</tspan></text>
+
+  <path class="line" d="M48 113v24m-6-6 6 6 6-6"/>
+  <text class="way" x="68" y="130">The converter makes a mistake</text>
+
+  <rect class="wrong" x="20" y="146" width="440" height="84" rx="8"/>
+  <text class="label" x="38" y="171">Inside marklingo: first result</text>
+  <text class="big" x="38" y="202" id="first">Then wait.</text>
+  <circle class="red" cx="260" cy="196" r="10"/>
+  <path class="sign" d="m256.500 192.500 7 7m0-7-7 7"/>
+  <text class="red bold" x="278" y="201">The bold is gone</text>
+
+  <path class="line" d="M48 239v24m-6-6 6 6 6-6"/>
+  <text class="way" x="68" y="256">marklingo notices it, and keeps what you typed</text>
+
+  <rect class="right" x="20" y="272" width="440" height="112" rx="8"/>
+  <text class="label" x="38" y="297">What you get</text>
+  <text class="big" x="38" y="328" id="shown">Then **wait**.</text>
+  <circle class="green" cx="260" cy="322" r="10"/>
+  <path class="sign" d="m255.500 322.500 3 3 6-6.500"/>
+  <text class="green bold" x="278" y="327">No word is lost</text>
+  <text x="38" y="364">And a warning: <tspan class="bold" id="warned">**wait**</tspan> was not converted</text>
+</svg>

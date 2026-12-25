@@ -1,24 +1,36 @@
 import type { Warning } from "../gfm/warnings.ts";
 import { readWiki } from "../wiki/read.ts";
-import { hardBreak, paragraph, text } from "./adf.ts";
-import type { AdfDocument, AdfNode } from "./adf.ts";
+import { paragraph, text } from "./adf.ts";
+import type { AdfDocument, AdfMark, AdfNode } from "./adf.ts";
+import { check } from "./schema.ts";
 
-/** Reads Jira wiki markup with Atlassian's own parser, so it means what Jira shows. */
+/** Converts Jira wiki markup to ADF with Atlassian's official library, so it means what Jira shows. If that cannot read it, all of it comes as text, and `warnings` says so. */
 export function wikiToAdf(wiki: string): { adf: AdfDocument; warnings: Warning[] } {
   if (typeof wiki !== "string") throw new TypeError(`The wiki markup has to be a string, not ${wiki === null ? "null" : typeof wiki}`);
   const source = wiki.replace(/\r\n?/g, "\n");
   try {
-    return { adf: { type: "doc", version: 1, content: readWiki(source).map(tidy) }, warnings: [] };
+    const adf = document(readWiki(source).map(tidy));
+    // Somebody can write ADF of any kind into wiki markup, and addresses that run a script.
+    check(adf);
+    return { adf, warnings: [] };
   } catch (error) {
-    const lines = source.split("\n").flatMap((line, i) => [...(i ? [hardBreak] : []), ...(line ? [text(line)] : [])]);
-    return { adf: { type: "doc", version: 1, content: [paragraph(lines)] }, warnings: [{ kind: "unsupported", source, reason: `Atlassian's parser cannot read this: ${String(error)}` }] };
+    // Every line break is a new object, so whoever changes one changes nothing else.
+    const lines = source.split("\n").flatMap((line, i) => [...(i ? [{ type: "hardBreak" }] : []), ...(line ? [text(line)] : [])]);
+    return { adf: document([paragraph(lines)]), warnings: [{ kind: "unsupported", source, reason: `Atlassian's parser cannot read this: ${String(error)}` }] };
   }
 }
 
-/** The parser fills in every attribute an editor could want; only those with a value matter. */
-function tidy<T extends { attrs?: Record<string, unknown>; marks?: object[]; content?: AdfNode[] }>(node: T): T {
-  const { attrs, marks, content, ...rest } = node;
-  const set = Object.entries(attrs ?? {}).filter(([key, value]) => value !== null && value !== "" && !key.startsWith("_"));
+const document = (content: AdfNode[]): AdfDocument => ({ type: "doc", version: 1, content });
+
+type Tidied = { type: string; attrs?: Record<string, unknown>; marks?: AdfMark[]; content?: AdfNode[] };
+
+/** The parser fills in every attribute an editor could want. Only those with a value matter, and the empty ones that ADF asks for. */
+function tidy<T extends Tidied>(node: T): T {
+  const { attrs = {}, marks, content, ...rest } = node;
+  const isNeeded = (key: string) => key === "href" || (key === "collection" && attrs.type === "file");
+  const set = Object.entries(attrs).filter(([key, value]) => value !== null && (value !== "" || isNeeded(key)) && !key.startsWith("_"))
+    // Wiki markup has this before the id of a person, ADF has the id alone.
+    .map(([key, value]) => [key, key === "id" ? String(value).replace(/^accountid:/i, "") : value]);
   return {
     ...rest,
     ...(set.length > 0 && { attrs: Object.fromEntries(set) }),

@@ -1,24 +1,14 @@
 // Reads wiki markup the way Jira does. Atlassian's own parser agreed with a live
 // Jira Cloud site on 142 of the 143 spellings tried there. The other one only has an empty line more.
-import { createRequire } from "node:module";
+import { WikiMarkupTransformer } from "@atlaskit/editor-wikimarkup-transformer";
 import type { Nodes } from "mdast";
 import { parseMarkdown } from "../src/gfm/parse.ts";
 import { resolve } from "../src/gfm/resolve.ts";
 
 type AdfNode = { type: string; text?: string; attrs?: Record<string, unknown>; marks?: { type: string; attrs?: Record<string, unknown> }[]; content?: AdfNode[] };
 
-const { WikiMarkupTransformer } = createRequire(import.meta.url)("@atlaskit/editor-wikimarkup-transformer");
 const transformer = new WikiMarkupTransformer();
-const quiet = <T>(run: () => T): T => {
-  const { log, warn, error } = console;
-  console.log = console.warn = console.error = () => {};
-  try {
-    return run();
-  } finally {
-    Object.assign(console, { log, warn, error });
-  }
-};
-export const readWiki = (wiki: string): AdfNode => quiet(() => transformer.parse(wiki).toJSON());
+export const readWiki = (wiki: string) => transformer.parse(wiki).toJSON() as AdfNode;
 
 /**
  * Throws unless Atlassian's editor schema accepts the document. The editor alone
@@ -27,7 +17,8 @@ export const readWiki = (wiki: string): AdfNode => quiet(() => transformer.parse
 export function checkAdf(adf: object) {
   const withoutCodeLinks = JSON.parse(JSON.stringify(adf), (key, value) =>
     key === "marks" && value.some((mark: { type: string }) => mark.type === "code") ? value.filter((mark: { type: string }) => mark.type !== "link") : value);
-  transformer.schema.nodeFromJSON(withoutCodeLinks).check();
+  // The schema is private only in the types.
+  transformer["schema"].nodeFromJSON(withoutCodeLinks).check();
 }
 
 /** Of all that is reported, what Jira cannot show. */
@@ -92,7 +83,7 @@ export function seenInMarkdown(markdown: string, { asJira = true } = {}): Seen {
     if (node.type === "list") path = [...path, node.ordered ? "ol" : "ul"];
     else if (node.type === "heading") path = [...path, `h${node.depth}`];
     else if (names[node.type]) path = [...path, names[node.type]];
-    if (node.type === "listItem" && node.checked != null) add(seen, node.checked ? "☑" : "☐", path, []);
+    if (node.type === "listItem" && node.checked != null) add(seen, node.checked ? "[x]" : "[ ]", path, []);
     // GFM leaves out the cells that the header does not have.
     if (node.type === "table") for (const row of node.children) row.children.slice(0, node.children[0].children.length).forEach(cell => walk(cell, path, marks));
     else if ("children" in node) node.children.forEach(child => walk(child, path, marks));

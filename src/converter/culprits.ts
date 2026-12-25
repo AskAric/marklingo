@@ -10,6 +10,13 @@ export type Culprit = { node: Nodes; inside: Nodes[] };
 
 export const alone: Place = node => rootOf([node]);
 
+/** The node with nothing around it, and the simplest content in it. */
+export function onItsOwn(node: Nodes): Root {
+  const simple = "children" in node ? hollow(node) : node;
+  return alone(IN_LINE.has(node.type) ? { type: "paragraph", children: [simple as PhrasingContent] } : simple);
+}
+const IN_LINE = new Set<Nodes["type"]>(["text", "break", "link", "image", "html", "inlineCode", "strong", "emphasis", "delete", "underline", "subscript", "superscript"]);
+
 /** The smallest parts of `node` for which `holds` is false. */
 export function culprits(node: Nodes, holds: (root: Root) => boolean, inside: Nodes[] = [], place = alone): Culprit[] {
   const self = { node, inside };
@@ -43,7 +50,6 @@ const paragraph: Paragraph = { type: "paragraph", children: [x] };
 function hollow(node: Nodes): Nodes {
   switch (node.type) {
     case "blockquote":
-      return { ...node, children: [paragraph] };
     case "listItem":
       return { ...node, children: [paragraph] };
     case "list":
@@ -82,7 +88,6 @@ function only(node: Nodes, at: number, child: Nodes): Nodes {
 /** The same node without what can be different in it apart from its content. */
 function withoutDetails(node: Nodes): Nodes {
   if (node.type === "table") return { ...node, align: null };
-  if (node.type === "listItem") return { ...node, checked: null };
   if (node.type === "link") return { ...node, title: null };
   return node;
 }

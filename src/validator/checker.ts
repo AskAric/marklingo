@@ -57,7 +57,9 @@ export class Checker<Output> {
     const reading = this.rightly(root);
     // Nothing else is looked at if there is no difference, which is common, or if it is not right at all.
     if (!reading || isExact(reading)) return [];
-    const all = [...this.target.tolerated];
-    return all.filter(one => !same(reading.meant, reading.shown, new Set(all.filter(other => other !== one))));
+    // One after the other is taken away, as two of them can explain the same thing.
+    const needed = new Set(this.target.tolerated);
+    for (const one of this.target.tolerated) if (needed.delete(one) && !same(reading.meant, reading.shown, needed)) needed.add(one);
+    return [...needed];
   };
 }

@@ -1,7 +1,7 @@
 {
   "name": "marklingo",
   "version": "0.1.0",
-  "description": "Speak Markdown, Jira wiki markup and ADF.",
+  "description": "Convert between GitHub Flavored Markdown and Jira's wiki markup and ADF. What Jira cannot show is reported.",
   "keywords": [
     "jira",
     "wiki-markup",
@@ -11,7 +11,14 @@
     "gfm",
     "converter"
   ],
+  "homepage": "https://askaric.github.io/marklingo/",
+  "bugs": "https://github.com/AskAric/marklingo/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AskAric/marklingo.git"
+  },
   "license": "Apache-2.0",
+  "author": "AskAric (https://github.com/AskAric)",
   "type": "module",
   "exports": {
     ".": {
@@ -32,17 +39,19 @@
     "typecheck": "tsc -p tsconfig.check.json",
     "cmark": "sh verify/cmark.sh",
     "verify": "npm run cmark && node verify/sensitivity.ts && node verify/run.ts",
+    "verify:chance": "node verify/run.ts full \"a lot of\"",
     "prepack": "npm run typecheck && npm test && npm run build",
-    "prepublishOnly": "npm run verify"
+    "prepublishOnly": "npm run verify && npm run verify:chance"
   },
   "dependencies": {
     "@atlaskit/editor-wikimarkup-transformer": "^12.2.4",
     "@types/mdast": "^4.0.4",
-    "mdast-util-from-markdown": "^2.1.0",
-    "mdast-util-gfm": "^3.1.0",
+    "mdast-util-from-markdown": "2.1.0",
+    "mdast-util-gfm": "3.1.0",
     "mdast-util-to-markdown": "^2.2.6",
-    "micromark-core-commonmark": "^2.0.0",
-    "micromark-extension-gfm": "^3.0.0"
+    "micromark-core-commonmark": "2.0.4",
+    "micromark-extension-gfm": "3.0.0",
+    "micromark-util-types": "^2.0.3"
   },
   "devDependencies": {
     "@types/node": "^24.19.5",

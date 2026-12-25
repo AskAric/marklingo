@@ -111,7 +111,7 @@ function list(node: AdfNode, parent = ""): string {
     const texts: string[] = [];
     let separator = "\n";
     let lines: string[] = [];
-    let hasText = content[0]?.type === "paragraph" && inline(content[0].content ?? []).trim() !== "";
+    let hasText = content[0]?.type === "paragraph" && inline(content[0].content ?? []) !== "";
     const endParagraph = () => {
       if (lines.length > 0) texts.push(join(lines, separator));
       lines = [];
@@ -132,7 +132,8 @@ function list(node: AdfNode, parent = ""): string {
       if (child.type === "codeBlock" || child.type === "mediaSingle") separator = SPACED_BREAK;
     }
     endParagraph();
-    // Without text of its own, an item would give its place to the list in it.
-    return [`${marker} ${hasText ? texts.shift() : BLANK}`, ...texts].join("\n");
+    const first = hasText ? texts.shift()! : "";
+    // With nothing but spaces in its first line, Jira would drop an item, or give its place to the list in it.
+    return [`${marker} ${first.trim() ? first : BLANK + first}`, ...texts].join("\n");
   }).join("\n");
 }

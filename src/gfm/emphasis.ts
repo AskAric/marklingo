@@ -8,23 +8,22 @@
 // - micromark forgets how long a run of signs was once a part of it is used, which decides what else it can pair with.
 //
 // So what a run can do and which ones are a pair is decided here, and micromark only makes the nodes.
+import type { Construct, Event, Extension, Resolver, Token } from "micromark-util-types";
 import { attention } from "micromark-core-commonmark";
 import { gfm } from "micromark-extension-gfm";
-
-type Extension = ReturnType<typeof gfm>;
-type Construct = typeof attention;
-type Resolver = NonNullable<Construct["resolveAll"]>;
-type Event = Parameters<Resolver>[0][number];
-type Token = Event[1];
 
 /** GFM 2.1. */
 export const SPACE = /[\t\n\f\r\p{Zs}]/u;
 export const PUNCTUATION = /[$+<=>^`|~\p{P}]/u;
 
+/** Whether it is a run of `*`, `_` or `~` that is not in a pair yet. */
+const isRun = ([, { type }]: Event) => type === "attentionSequence" || type === "strikethroughSequenceTemporary";
+
 /** Says of a run of `*`, `_` or `~` if it can open or close: GFM 6.4, and scan_delims() of cmark-gfm. */
 const flanked = (construct: Construct): Construct => ({
   ...construct,
-  resolveAll: (events, context) => strikethrough.resolveAll!(attention.resolveAll!(inPairs(events, context), context), context),
+  // micromark asks again for what is in every pair. With many pairs in each other that would take very long.
+  resolveAll: (events, context) => (events.some(isRun) ? strikethrough.resolveAll!(attention.resolveAll!(inPairs(events, context), context), context) : events),
   tokenize(effects, ok, nok) {
     return construct.tokenize.call(this, effects, code => {
       const run = this.events.at(-1)![1];
@@ -54,8 +53,9 @@ const inPairs: Resolver = (events, context) => {
   const open: Run[] = [];
   // Before this one there is nothing for a run of that sign and size.
   const searched = new Map<string, number>();
-  for (const [kind, token] of events) {
-    if (kind === "exit" || (token.type !== "attentionSequence" && token.type !== "strikethroughSequenceTemporary")) continue;
+  for (const event of events) {
+    const [kind, token] = event;
+    if (kind === "exit" || !isRun(event)) continue;
     const run: Run = { token, at: runs.size, size: token.end.offset - token.start.offset, sign: context.sliceSerialize(token)[0], closes: [], opens: [] };
     runs.set(token, run);
     const like = run.sign + (run.size % 3);

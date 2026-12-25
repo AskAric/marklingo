@@ -83,23 +83,22 @@ class Notes {
   lineBreak(place: Place) {
     this.row++;
     this.release(place);
-    // An empty line at the start of a paragraph can be seen, other than spaces there.
-    if (this.after === "character" || this.after === "start") this.gap = `${this.gap.replaceAll(" ", "")}\n`;
+    // An empty line at the start of a paragraph can be seen, other than spaces there. So can one after a checkbox.
+    if (this.after !== "image") this.gap = `${this.gap.replaceAll(" ", "")}\n`;
   }
 
-  /** A checkbox, and one space whatever follows it. */
+  /** A checkbox, and one space after it. It is one thing, so no text is the same. */
   box(place: Place, box: string) {
     this.start();
     this.char(place, box, new Set(), "");
-    this.all.at(-1)!.more = "a real checkbox";
     this.gap = " ";
     this.after = "checkbox";
   }
 
-  /** Another paragraph in the same place. */
+  /** Another paragraph in the same place. It is the first one there after an image, also with blocks in between that show nothing. */
   another() {
     if (this.after === "checkbox") return;
-    const isFirst = this.after === "image";
+    const isFirst = this.all.at(-1)?.at.endsWith("image");
     this.start();
     if (!isFirst) this.gap = "\n\n";
   }
@@ -124,8 +123,9 @@ class Notes {
 
   /** Marks the images after `length` notes that have company on their line, which they lose in Jira. */
   markShared(length: number) {
-    const added = this.all.slice(length).filter(note => note.char.trim() !== "");
-    for (const note of added) if (note.at.endsWith("image") && added.some(other => other !== note && other.row === note.row)) note.more += ", shares its line";
+    // A no-break space is company, too: Jira gives it a line of its own.
+    const added = this.all.slice(length);
+    for (const note of added) if (note.at.endsWith("image") && added.some(other => other !== note && other.row === note.row)) note.more = `shares its line: ${note.more}`;
   }
 
   text(place: Place, text: string, looks: Set<string>, link: string) {
@@ -179,7 +179,7 @@ export function highlighting(language: unknown): string {
   return LANGUAGES.find(names => names.includes(name))?.[0] ?? name;
 }
 
-const description = (alt: unknown, title?: string | null) => String(alt ?? "").replace(/\s+/g, " ").trim() + (title ? ` "${title}"` : "");
+const description = (alt: unknown, title?: string | null) => JSON.stringify([String(alt ?? "").replace(/\s+/g, " ").trim(), title || ""]);
 
 /** The address as a browser would send it, without the spaces around it. */
 export function address(href: string): string {
@@ -220,6 +220,9 @@ function addressesIn(root: Root): Map<string, Definition> {
   return addresses;
 }
 
+/** How text looks in a node of Markdown, or with a mark of ADF. */
+const LOOKS: Record<string, string> = { strong: "bold", emphasis: "italic", em: "italic", delete: "struck", strike: "struck", underline: "under", superscript: "high", sup: "high", subscript: "low", sub: "low", code: "code" };
+
 const onlyComments = (html: string) => /^((<!---?>|<!--(?!-?>)([^-]|-(?!-!?>))*--!?>)\s*)+$/.test(html.trim());
 
 const MEANT_BY: Record<string, string[]> = {
@@ -258,10 +261,10 @@ function steps(nodes: Nodes[], join: boolean): Nodes[] {
   });
   for (let i = 0; join && i < visible.length; i++) {
     const list = visible[i];
-    if (list.type !== "list" || !list.ordered) continue;
+    if (list.type !== "list" || !list.ordered || (list.start ?? 1) !== 1) continue;
     const length = visible.slice(i + 1).findIndex(node => (node.type === "list" ? node.ordered : node.type !== "paragraph" && node.type !== "code"));
     const next = length < 0 ? undefined : visible[i + 1 + length];
-    if (next?.type !== "list" || next.start !== (list.start ?? 1) + list.children.length) continue;
+    if (next?.type !== "list" || next.start !== list.children.length + 1) continue;
     const items = structuredClone(list.children);
     items.at(-1)!.children.push(...(visible.slice(i + 1, i + 1 + length) as List["children"][number]["children"]));
     visible.splice(i, length + 2, { ...list, children: [...items, ...next.children] });
@@ -287,11 +290,8 @@ export function notesOfMarkdown(root: Root, newline: "break" | "space" = "break"
       } else if (node.type === "inlineCode") notes.text(place, node.value.split(/\r\n|\n/).join(" "), new Set([...looks, "code"]), link);
       else if (node.type === "break" || (node.type === "html" && onlyBreaks(node.value))) notes.lineBreak(place);
       else if (node.type === "html" && onlyComments(node.value)) continue;
-      else if (node.type === "strong") lineIn(node.children, spot, [...looks, "bold"], link);
-      else if (node.type === "emphasis") lineIn(node.children, spot, [...looks, "italic"], link);
-      else if (node.type === "delete") lineIn(node.children, spot, [...looks, "struck"], link);
-      else if (node.type === "underline") lineIn(node.children, spot, [...looks, "under"], link);
-      else if ((node.type === "superscript" || node.type === "subscript") && level(looks).length === 0) lineIn(node.children, spot, [...looks, node.type === "superscript" ? "high" : "low"], link);
+      else if (node.type === "strong" || node.type === "emphasis" || node.type === "delete" || node.type === "underline") lineIn(node.children, spot, [...looks, LOOKS[node.type]], link);
+      else if ((node.type === "superscript" || node.type === "subscript") && level(looks).length === 0) lineIn(node.children, spot, [...looks, LOOKS[node.type]], link);
       else if ((node.type === "image" || node.type === "imageReference") && parent && link === "") {
         const { url, title } = node.type === "image" ? node : addresses.get(node.identifier)!;
         notes.release(place);
@@ -343,7 +343,7 @@ export function notesOfMarkdown(root: Root, newline: "break" | "space" = "break"
           onlyKnown(item, "listItem");
           const place = new Place("item", list);
           notes.thing(place, "");
-          blocksIn(item.children, place, true, item.checked == null ? undefined : item.checked ? "☑" : "☐");
+          blocksIn(item.children, place, true, item.checked == null ? undefined : item.checked ? "[x]" : "[ ]");
         }
       } else if (node.type === "table") {
         const table = new Place("table", parent);
@@ -384,21 +384,19 @@ const onlyBreaks = (html: string) => /<br/i.test(html) && html.replaceAll(/<br\s
 
 const without = (look: string, name: string) => look.split(",").filter(other => other !== name).join();
 
-const LOOKS: Record<string, string> = { strong: "bold", em: "italic", strike: "struck", code: "code", underline: "under" };
+/** Attributes that say nothing with this value. */
+const SILENT: Record<string, unknown> = { localId: "", isNumberColumnEnabled: false, layout: "default", __autoSize: false, colspan: 1, rowspan: 1, hideLineNumbers: false };
 /** What the parser says of an image it only knows the address of. */
-const IMAGE: Record<string, unknown> = { type: "external", id: "", collection: "", width: 200, height: 183, __external: false };
-const NOTHING = JSON.stringify([null, "", false, 1, "default"]);
+const IMAGE: Record<string, unknown> = { localId: "", type: "external", id: "", collection: "", width: 200, height: 183, __external: false };
 
 export function notesOfAdf(nodes: AdfNode[], codeInLinks = false): Note[] {
   const notes = new Notes(codeInLinks);
-  /** Allows an attribute only if it is known to say nothing, or is read below. */
+  /** Allows an attribute only if it is known to say nothing, or is read below. The same goes for text, marks and other nodes in it. */
   const check = (node: AdfNode, ...read: string[]) => {
-    for (const [key, value] of Object.entries(node.attrs ?? {})) {
-      if (read.includes(key) || value == null) continue;
-      const silent = ["localId", "isNumberColumnEnabled", "layout", "__autoSize", "colspan", "rowspan", "hideLineNumbers"].includes(key);
-      if (!silent || !NOTHING.includes(JSON.stringify(value)) || (key.endsWith("span") && value !== 1)) throw new Error(`${node.type}.${key}`);
-    }
-    if (node.type !== "text" && node.marks?.length) throw new Error(`${node.type} with marks`);
+    const silent = node.type === "media" ? IMAGE : SILENT;
+    for (const [key, value] of Object.entries(node.attrs ?? {})) if (!read.includes(key) && value != null && value !== silent[key]) throw new Error(`${node.type}.${key}`);
+    if (node.type !== "text" && (node.marks?.length || "text" in node)) throw new Error(`${node.type} with marks or text`);
+    if (["text", "hardBreak", "media", "rule"].includes(node.type) && node.content?.length) throw new Error(`something in ${node.type}`);
   };
   const lineIn = (content: AdfNode[], place: Place, head: boolean) => {
     for (const node of content) {
@@ -414,9 +412,8 @@ export function notesOfAdf(nodes: AdfNode[], codeInLinks = false): Note[] {
           if (mark.type === "textColor" && JSON.stringify(mark.attrs) === '{"color":"#172b4d"}') continue;
           for (const [key, value] of Object.entries(mark.attrs ?? {})) if (value != null && `${mark.type}.${key}` !== "link.href" && `${mark.type}.${key}` !== "subsup.type") throw new Error(`${mark.type}.${key}`);
           if (mark.type === "link") link = address(String(mark.attrs!.href));
-          else if (mark.type === "subsup" && mark.attrs?.type === "sup") looks.add("high");
-          else if (mark.type === "subsup" && mark.attrs?.type === "sub") looks.add("low");
-          else if (LOOKS[mark.type]) looks.add(LOOKS[mark.type]);
+          else if (mark.type === "subsup" && ["sub", "sup"].includes(String(mark.attrs?.type))) looks.add(LOOKS[String(mark.attrs!.type)]);
+          else if (["strong", "em", "strike", "underline", "code"].includes(mark.type)) looks.add(LOOKS[mark.type]);
           else throw new Error(mark.type);
         }
         if (head) looks.delete("bold");
@@ -455,9 +452,8 @@ export function notesOfAdf(nodes: AdfNode[], codeInLinks = false): Note[] {
         check(node, "layout");
         const [media, more] = inner;
         const { layout = "center" } = node.attrs ?? {};
-        if (media?.type !== "media" || more || layout !== "center" || media.attrs?.type !== "external" || media.marks?.length) throw new Error("image");
-        for (const [key, value] of Object.entries(media.attrs)) if (!["url", "alt", "localId"].includes(key) && value != null && value !== IMAGE[key]) throw new Error(`media.${key}`);
-        if (media.attrs.localId) throw new Error("media.localId");
+        if (media?.type !== "media" || more || layout !== "center" || media.attrs?.type !== "external") throw new Error("image");
+        check(media, "url", "alt");
         notes.thing(new Place("image", parent), address(String(media.attrs.url)), description(media.attrs.alt));
       } else if (node.type === "rule") {
         check(node);

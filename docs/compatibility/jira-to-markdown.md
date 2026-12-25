@@ -1,37 +1,23 @@
 # Jira to Markdown
 
-Find what is in the Jira comment, and see what becomes of it in Markdown. This is the same for
-`wikiToMarkdown` and `adfToMarkdown`. The signs are those of [Markdown to Jira](markdown-to-jira.md):
+What works in both directions, and what the signs mean, is in [Compatibility](index.md). Here is the rest of what a Jira comment
+can have. It is the same for v2 and v3, unless this page names one of them.
 
-| | You get | In `warnings` |
-| --- | --- | --- |
-| ✓ | The same in Markdown | Nothing |
-| ≈ | Nearly the same. A detail is different. | `approximated` |
-| ✗ | Only its text or its name | `unsupported` |
+## Also works
 
-## Works
+| In the Jira comment | You get (Markdown) |
+| --- | --- |
+| Task that is done | `- [x] Stop the job` |
+| Icon of Jira, such as `(/)` | ✅ |
+| Image with a link on it, in v3 | `[![A chart](https://e.com/chart.png)](https://e.com/)` |
 
-- Paragraphs and line breaks
-- Headings
-- Bold, italics, strikethrough
-- Underline, subscript and superscript, as `<u>`, `<sub>` and `<sup>`
-- Bulleted, numbered and nested lists
-- Tasks, as `- [x]`
-- Quotes
-- Tables with a header
-- Code in a line, and code blocks
-- Links with a full address
-- Images on the web
-- Rules
-- Emoji
-
-Everything else is in the tables below.
+In v2, an image with a link on it becomes [an image, and a link after it](#what-marklingo-cannot-see-in-v2).
 
 ## Text
 
 | In the Jira comment | | You get (Markdown) |
 | --- | --- | --- |
-| Colour of a text, or behind it | ≈ | The text |
+| Size or colour of a text, or the colour behind it | ≈ | The text |
 | Alignment or indentation of a paragraph | ≈ | The paragraph |
 | Remark on a part of a text | ≈ | The text |
 | Mention of a person | ≈ | `@Ann`, as text. It may be only a number. |
@@ -60,10 +46,10 @@ Everything else is in the tables below.
 | Collapsed section | ≈ | Its title, and what is in it |
 | Text in columns | ≈ | One column after the other |
 | Decisions | ≈ | A bulleted list |
-| Task without a text | ≈ | The sign ☑ or ☐ |
-| Task in a panel, and an open task with `[x]` in its text | ≈ | The sign ☑ or ☐ |
+| Task without a text | ≈ | `[x]` or `[ ]` as text |
+| Task in a panel, and an open task with `[x]` in its text | ≈ | `[x]` or `[ ]` as text |
 | Numbered list that starts at more than nine digits | ≈ | A list that starts at 1 |
-| Wrapped lines of a code block | ≈ | The code block |
+| Width or wrapped lines of a code block | ≈ | The code block |
 | Macro, and everything else | ✗ | The text in it, if there is any |
 | Thousands of blocks in each other | ✗ | The text of the comment, without any formatting |
 
@@ -77,6 +63,7 @@ A table in GFM always has a header, and each cell is one line.
 | Ordinary cell in the first row, next to a header | ≈ | A header |
 | Header in another row than the first | ≈ | Bold text |
 | Merged cells | ≈ | One cell with the text, and empty ones |
+| Table with more than 32,768 empty cells, also from merged cells | ✗ | The text of the table, without a table |
 | Width, colour and numbers in a table | ≈ | The table |
 | List, code block, quote or heading in a cell | ≈ | `• fast<br>• safe` |
 | Rule in a cell | ✗ | Nothing |
@@ -84,5 +71,11 @@ A table in GFM always has a header, and each cell is one line.
 
 ## What marklingo cannot see in v2
 
-marklingo only knows what Atlassian's parser finds. That parser skips the tip of a link, the place of an image, the
+marklingo only knows what Atlassian's official library for wiki markup finds. It skips the tip of a link, the place of an image, the
 numbers of lines in code, and anchors, so there is no warning of them. It reads `{code}` without a language as Java.
+
+It also does not see that a link is on an image. You get the image, and then a link with the wiki markup of the image as its text:
+
+| In the Jira comment (wiki markup) | You get (Markdown) |
+| --- | --- |
+| `[!https://e.com/chart.png!\|https://e.com/]` | `![](https://e.com/chart.png)`<br />`[!https://e.com/chart.png!](https://e.com/)` |

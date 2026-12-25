@@ -15,8 +15,7 @@ detected, reported and documented.
 - That is the one way to treat what Jira cannot show. So the result can always be sent, and no text is lost.
 - A conversion from Jira is read back and compared as well. A block that goes wrong comes as its text alone.
 - `warnings` has the same two kinds in both directions: `approximated` and `unsupported`.
-- Add no treatment of its own for a single feature. The exception is one that is very common and much easier to
-  read that way, such as a checkbox as ☑. It is reported, too.
+- Add no treatment of its own for a single feature, however common it is. A task list stays as it is written, too.
 
 ## Scope
 

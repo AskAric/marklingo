@@ -27,18 +27,23 @@ function sameLine(meant: Part[], shown: Part[], tolerated: Tolerated): boolean {
 }
 
 /** The same line, where an address that links to itself is no link. */
-function withoutOwnLinks(parts: Part[]): Part[] {
+const withoutOwnLinks = (parts: Part[]): Part[] => byLink(parts).flatMap(run => {
+  const href = hrefOf(run[0]);
+  if (href === undefined || link(run.map(part => part.text).join("")) !== href) return run;
+  return run.map(({ text, marks }) => ({ text, marks: marks.filter(mark => mark !== href) }));
+});
+
+const hrefOf = (part: Part) => part.marks.find(isLink);
+
+/** Neighbours that are in the same link, or in none. */
+function byLink(parts: Part[]): Part[][] {
   const runs: Part[][] = [];
   for (const part of parts) {
     const run = runs.at(-1);
     if (run && hrefOf(run[0]) === hrefOf(part)) run.push(part);
     else runs.push([part]);
   }
-  return runs.flatMap(run => {
-    const href = hrefOf(run[0]);
-    if (href === undefined || link(run.map(part => part.text).join("")) !== href) return run;
-    return run.map(({ text, marks }) => ({ text, marks: marks.filter(mark => mark !== href) }));
-  });
+  return runs;
 }
 
 /** What a line shows: characters and pieces of code, one space where there are any, and every line break. */
@@ -92,25 +97,9 @@ function characters(text: string, marks: string[], unlinked: boolean, tolerated:
   });
 }
 
-const hrefOf = (part: Part) => part.marks.find(isLink);
-
 /** The pieces of links that are on nothing but the signs in BARS. A link may go on after a line break. */
-function linksOnBars(looks: Part[]): Set<Part> {
-  const out = new Set<Part>();
-  let link: Part[] = [];
-  const end = () => {
-    if (link.every(({ text }) => /^[[\]|\s\u200b]*$/.test(text))) for (const look of link) out.add(look);
-    link = [];
-  };
-  for (const look of looks) {
-    if (look.marks.includes("break")) continue;
-    const href = hrefOf(look);
-    if (link.length > 0 && hrefOf(link[0]) !== href) end();
-    if (href !== undefined) link.push(look);
-  }
-  end();
-  return out;
-}
+const linksOnBars = (looks: Part[]): Set<Part> =>
+  new Set(byLink(looks.filter(({ marks }) => !marks.includes("break"))).filter(run => run.every(({ text }) => /^[[\]|\s\u200b]*$/.test(text))).flat());
 
 /** Neighbours that look the same are one text, but every line break counts. */
 function joined(pieces: Part[]): Part[] {

@@ -4,21 +4,25 @@
 //   REST v2   Markdown → ADF → wiki markup → (Atlassian's parser) → ADF → Markdown
 //   REST v3   Markdown → ADF → Markdown
 //
-// Neither our own parser nor the comparison of the library has a say here, and neither has the second opinion.
-// cmark-gfm reads both ends, so all that is left to do is to compare two of its trees.
+// cmark-gfm reads both ends, so all that is left to do is to compare two of its trees. Neither our own parser nor the
+// comparison of the library has a say in that. The second comparison is asked as well: it also knows tags such as <b>.
 //
 // Only what is converted without a warning has to come back, apart from what verify/gaps.ts lists: there our
 // parser is known not to read what GitHub reads. It cannot tell everything: what is wrong on
 // the way there and wrong in the same way on the way back looks right, and in v3 nobody else reads the ADF.
 import { parseMarkdown } from "../src/gfm/parse.ts";
-import { adfToMarkdown, markdownToAdf, markdownToWiki, wikiToMarkdown } from "../src/index.ts";
+import { adfToMarkdown, wikiToMarkdown } from "../src/index.ts";
+import { asLetters, doubted } from "./back.ts";
 import type { Check, Note } from "./check.ts";
 import { cmark } from "./cmark.ts";
 import type { CmarkNode } from "./cmark.ts";
-import { DOCUMENTS, documents, gaps, lines, MARKDOWN, NARROW, neighbours, sources, texts } from "./domains.ts";
+import { orFalse } from "./comparison.ts";
+import { converted } from "./conversion.ts";
+import { specification } from "./corpus.ts";
+import { A_LOT, DOCUMENTS, documents, gaps, lines, MARKDOWN, mixedMarkdown, NARROW, neighbours, sources, texts } from "./domains.ts";
 import type { Domain } from "./domains.ts";
-import { reference } from "./reference.ts";
-import { address, highlighting } from "./second.ts";
+import { reference, textOf } from "./reference.ts";
+import { address, highlighting, identical, notesOfMarkdown } from "./second.ts";
 
 /** A sign with its looks, a space, a line break, or an image. */
 type Piece = { sign: string; looks: string } | { image: string };
@@ -43,7 +47,7 @@ function piecesOf(nodes: CmarkNode[], looks: string[], isHeader: boolean): Piece
     if (type === "link") return piecesOf(inside, [...looks, `to ${address(says[0])} ${says[1]}`], isHeader);
     if (type === "code") return signs(says[0], [...looks, "code"]);
     if (type === "softbreak" || type === "linebreak") return [BREAK];
-    if (type === "image") return [{ image: JSON.stringify([address(says[0]), says[1], inside]) }];
+    if (type === "image") return [{ image: JSON.stringify([address(says[0]), says[1], inside.map(textOf).join("").replaceAll(/\s+/g, " ").trim()]) }];
     if (type === "html_inline" && isLineBreak(says[0])) return [BREAK];
     if (type === "html_inline" && isComment(says[0])) return [];
     if (type === "html_inline") throw new OtherHtml();
@@ -134,38 +138,51 @@ function itemOf(blocks: Block[], isWiki: boolean): Block[] {
 }
 
 const readBy = (markdown: string, isWiki: boolean) => JSON.stringify(blocksOf(cmark(markdown), isWiki));
+/** The same for the second comparison, which knows pairs of tags, too. */
+const meansTheSame = (one: string, other: string) => orFalse(() => {
+  const [meant, seen] = [one, other].map(markdown => notesOfMarkdown(asLetters(parseMarkdown(markdown)), "break", false));
+  return identical(meant, seen);
+});
 
 function wrongAfterCircle(markdown: string, note: Note): string | undefined {
-  const v2 = markdownToWiki(markdown);
-  const v3 = markdownToAdf(markdown);
+  // The number of a line end is one in the tree as well, but GitHub shows a space there. The documentation says so.
+  if (/&#(?:0*10|x0*a);/i.test(markdown)) return undefined;
+  const { v2, v3 } = converted(markdown);
   for (const { name, warnings, back } of [{ name: "v2", ...v2, back: () => wikiToMarkdown(v2.wiki) }, { name: "v3", ...v3, back: () => adfToMarkdown(v3.adf) }]) {
     if (warnings.length > 0) continue;
     const again = back();
+    const came = `came back through ${name} as ${JSON.stringify(again.markdown)}`;
+    if (doubted(again.warnings)) return `${came}, which ${doubted(again.warnings)}`;
     if (again.warnings.length > 0) {
       for (const { reason } of again.warnings) note(`${name}: comes back with a warning "${reason}", so it is not compared`, JSON.stringify(markdown));
       continue;
     }
+    // Wiki markup needs a space that nobody sees for an empty line.
+    if (!meansTheSame(markdown, markdown.includes("\u200b") ? again.markdown : again.markdown.replaceAll("\u200b", ""))) return came;
     try {
       if (readBy(markdown, name === "v2") === readBy(again.markdown, name === "v2")) continue;
       const { verdict, why } = reference(markdown, parseMarkdown);
-      if (verdict !== "known") return `came back through ${name} as ${JSON.stringify(again.markdown)}`;
+      if (verdict !== "known") return `${came}, says GitHub`;
       note(`${name}: not read as on GitHub: ${why}`, JSON.stringify(markdown));
     } catch (error) {
       if (!(error instanceof OtherHtml)) throw error;
-      note(`${name}: has HTML other than <br> and comments, so it is not compared`, JSON.stringify(markdown));
+      note(`${name}: has HTML other than <br> and comments, so GitHub is not asked`, JSON.stringify(markdown));
     }
   }
   return undefined;
 }
 
-const circle = (what: string, domain: () => Domain<string>, full = false): Check => ({ name: `full circle: ${what}`, full, domain, wrong: wrongAfterCircle });
+const circle = (what: string, domain: () => Domain<string>, full = false): Check => ({ name: `there and back: ${what}`, full, domain, wrong: wrongAfterCircle });
 
 export const CIRCLE: Check[] = [
+  circle("the examples of the specification", specification),
   circle("examples", () => ({ size: DOCUMENTS.length, at: index => DOCUMENTS[index] })),
   ...[1, 2, 3].map(size => circle(`${size} of ${MARKDOWN.length} pieces of Markdown`, () => sources(MARKDOWN, size), size > 2)),
-  ...[1, 2].map(size => circle(`${size} of ${NARROW.length} characters everywhere`, () => texts(NARROW, size), size > 1)),
+  ...[1, 2, 3].map(size => circle(`${size} of ${NARROW.length} characters everywhere`, () => texts(NARROW, size), size > 1)),
   ...[1, 2, 3].map(size => circle(`${size} words and formats everywhere`, () => lines(size), size > 2)),
   ...[1, 2, 3, 4].map(size => circle(`${size} blocks of Markdown`, () => documents(size), size > 3)),
+  circle("Markdown by chance", () => mixedMarkdown(10_000)),
+  circle("a lot of Markdown by chance", A_LOT, true),
   circle("what Jira lacks, next to each other", gaps, true),
   circle("two blocks next to each other, indented in every way", neighbours, true),
 ];

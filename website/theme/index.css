@@ -46,7 +46,7 @@ code, pre, kbd { font-family: var(--rp-font-family-mono); }
 .rp-doc h1 { font-size: clamp(2.1rem, 4.6vw, 3.1rem); font-weight: 800; line-height: 1.05; letter-spacing: -.03em; text-wrap: balance; }
 .rp-doc h2 { font-size: 1.6rem; font-weight: 750; letter-spacing: -.02em; border-top: 0; text-wrap: balance; }
 .rp-doc h3 { font-size: 1.15rem; font-weight: 700; }
-.rp-doc h1 + p { font-size: 1.2rem; line-height: 1.55; color: var(--mk-quiet); }
+.rp-doc > h1 + p { font-size: 1.2rem; line-height: 1.55; color: var(--mk-quiet); }
 
 /* Lines of text stay short. */
 .rp-doc > :is(p, ul, ol, h2) { max-width: 46rem; }
@@ -60,5 +60,16 @@ code, pre, kbd { font-family: var(--rp-font-family-mono); }
   .rp-doc :is(th, td) code { overflow-wrap: anywhere; }
   /* A name that a row begins with, such as `unsupported`, stays in one piece. With four columns there is no room for it. */
   .rp-doc td:first-child:nth-last-child(-n+3):has(> code:only-child) { min-width: 8rem; }
+  /* So do the names in a last column, such as `orderedList`. */
+  .rp-doc td:nth-child(3):last-child:has(> code):not(:has(> :not(code, br))) { min-width: 8.3rem; }
 }
-.rp-doc table :is(thead, tr, th) { border-top: 0 !important; background: none !important; }
+/* The page to try the library draws the tables of others. */
+.rp-doc table:not(.rp-not-doc *) :is(thead, tr, th) { border-top: 0 !important; background: none !important; }
+
+/* The way to the page to try the library, the only link at the top. Rspress would hide it on a phone. */
+.rp-nav .rp-nav-menu--right { display: inline-flex; margin: 0 .75rem; }
+.rp-nav .rp-nav-menu--right .rp-nav-menu__item > .rp-nav-menu__item__container { height: auto; padding: .4rem 1rem; border: 1px solid var(--mk-blue); border-radius: 99px; background: var(--mk-blue); color: var(--rp-c-bg); font-size: .9rem; font-weight: 650; white-space: nowrap; }
+.rp-nav .rp-nav-menu--right .rp-nav-menu__item > .rp-nav-menu__item__container:hover { border-color: var(--rp-c-brand-darker); background: var(--rp-c-brand-darker); }
+.rp-nav .rp-nav-menu--right .rp-nav-menu__item > .rp-nav-menu__item__container:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 2px; }
+/* On that page itself. */
+.rp-nav .rp-nav-menu--right .rp-nav-menu__item--active > .rp-nav-menu__item__container { background: var(--mk-soft); color: var(--mk-blue); }

@@ -24,10 +24,13 @@ export function describe(node: Nodes, inside: Nodes[]): string {
   return place ? `${NAMES[node.type]} ${place}` : NAMES[node.type];
 }
 
+/** Why a node is left as its Markdown. ADF could have a task, so there Jira is not to blame. */
+export const whyLeft = (node: Nodes, inside: Nodes[]): string =>
+  node.type === "listItem" && node.checked != null ? "This library does not convert task lists" : `Jira cannot show ${describe(node, inside)}`;
+
 /** What is not quite the same. Where Jira could do more, and only this library does not, it does not say that Jira cannot. */
 export const APPROXIMATED: Record<Tolerance | "joinedList", string> = {
   alignment: "This library does not align the columns of a table",
-  checkbox: "This library writes a checkbox as the sign ☑ or ☐",
   imageLine: "Jira shows an image on a line of its own",
   description: "Jira cannot hold every sign in the description of an image",
   title: "This library leaves out the title of a link or image",

@@ -32,6 +32,9 @@ export function isLinkable(href: string): boolean {
   return SCHEMES.has(name) && (!WITH_HOST.has(name) || /^\/\/./.test(rest));
 }
 
+/** Whether an address is one that Jira opens, or leads to a page in Jira. A browser reads it without the line breaks and tabs in it, as `URL` does. */
+export const isSafe = (href: string) => !URL.canParse(href, "https://jira") || SCHEMES.has(new URL(href, "https://jira").protocol.slice(0, -1));
+
 /** ADF has no empty text, and joins neighbours that look the same. */
 export function merge(nodes: AdfNode[]): AdfNode[] {
   const out: AdfNode[] = [];

@@ -13,30 +13,27 @@ const SIMPLE_ADDRESS = /^https?:\/\/(?:[\w\-./=&%#~+,@]|\?(?!\?)|:(?![dp](?![a-z
 /** Something that no neighbour can turn into markup. The color is that of ordinary text. */
 export const bare = (char: string) => `{color:${TEXT_COLOR}}${char}{color}`;
 
-/** Braces before what `bare` makes, which would open code with the brace of its color. */
-const BRACES = /(?<!\{)\{+(?=\\[!#%()*+\-?@[\]^_{|}~\\])/g;
-
 const MACRO = "\\{(?:adf|anchor|code|color|loremipsum|noformat|panel|quote)";
-/** In a table, Jira looks for the end of a macro even if its start is escaped, and takes in all the cells up to there. */
-const MACRO_IN_CELL = new RegExp(`^${MACRO}:`, "i");
+/** In a table or list, Jira looks for the end of a macro even if its start is escaped, and takes in all up to there. */
+const OPEN_MACRO = new RegExp(`^${MACRO}:`, "i");
 export const hasMacro = (text: string) => new RegExp(`${MACRO}:`, "i").test(text);
+/** Whether code is only the name of a macro. Jira also finds the end of one in the braces of code: `{{code}}`. */
+export const isMacro = (text: string) => new RegExp(`^${MACRO}(?:$|:)`, "i").test(`{${text}`);
 /** High or low text shows nothing at all if a macro is in it, also where that is escaped. */
 const RAISED_MACRO = new RegExp(`^${MACRO}[:}]`, "i");
 
-/** Two backslashes are a line break, unless there is another one in the same word. */
-const SHARE = /^\\\\[\p{L}\p{N}]/u;
-/** A word up to its last backslash. */
-const TO_BACKSLASH = /(?<!\S)\S*\\/g;
+/** Two backslashes are a line break, unless there is another one in the same word, as in \\server\share. */
+const SHARE = /^\\\\[\p{L}\p{N}][\p{L}\p{N}.$_-]*\\[\p{L}\p{N}]/u;
 
 /** Words in brackets, as in **[Important]**. They stay as they are where Jira forgets the escapes. */
 const TAG = /^\[([\p{L}\p{N}][\p{L}\p{N} ]*)\]/u;
 
 export const isSimpleAddress = (url: string) => SIMPLE_ADDRESS.exec(url)?.[0] === url;
 
-/** Whether an address can also stand in brackets, where Jira reads its text as markup. */
+/** Whether a simple address can also stand in brackets, where Jira reads its text as markup. */
 export function isPlainAddress(url: string): boolean {
   const lone = loneSymbols(url);
-  return isSimpleAddress(url) && [...url.matchAll(/[^a-z0-9:]/gi)].every(({ 0: c, index: i }) =>
+  return [...url.matchAll(/[^a-z0-9:]/gi)].every(({ 0: c, index: i }) =>
     lone.includes(c) || !needsEscape(c, charBefore(url, i), charAfter(url, i), url.slice(i), false));
 }
 
@@ -48,7 +45,7 @@ export const isClear = (c: string | undefined) => isSpace(c) || /["#$%&'(),./:;<
 export type Part = { text: string; escaped: boolean };
 
 /** Escapes what Jira would read as markup. Adjacent characters of the same kind form one part. */
-export function escape(text: string, at: { delimiters: string[]; lineStart: boolean; linkable: boolean; inCell: boolean; after: string | undefined }): Part[] {
+export function escape(text: string, at: { delimiters: string[]; lineStart: boolean; linkable: boolean; after: string | undefined }): Part[] {
   const parts: Part[] = [];
   /** Whether there are only spaces in the last part. */
   let isSpaces = true;
@@ -61,9 +58,6 @@ export function escape(text: string, at: { delimiters: string[]; lineStart: bool
   const marked = at.delimiters.length > 0;
   const raised = at.delimiters.some(delimiter => "~^".includes(delimiter));
   const lone = marked ? loneSymbols(text) : [];
-  // Looked up for all of the text at once, because looking ahead from every character would take very long.
-  const inBraces = placesOf(BRACES, text);
-  const beforeBackslash = placesOf(TO_BACKSLASH, text);
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     const rest = text.slice(i);
@@ -73,9 +67,11 @@ export function escape(text: string, at: { delimiters: string[]; lineStart: bool
     const last = parts.at(-1);
     const start = (at.lineStart || marked) && (!last || (marked && last.escaped) || (isSpaces && (marked || parts.length === 1)));
     const address = /^(?:https?|ftps?):\/\/|^mailto:/i.exec(rest)?.[0];
+    const share = before === "\\" ? undefined : SHARE.exec(rest)?.[0];
     if (address) {
       const whole = at.linkable && !marked && isSpace(before) ? SIMPLE_ADDRESS.exec(rest)?.[0] : undefined;
-      if (whole && isSpace(text[i + whole.length] ?? at.after)) {
+      // Jira would make a link of only a part of it if no browser could open it, as in http://e.commailto:a.
+      if (whole && isSpace(text[i + whole.length] ?? at.after) && URL.canParse(whole)) {
         push(whole);
         i += whole.length - 1;
       } else {
@@ -83,11 +79,11 @@ export function escape(text: string, at: { delimiters: string[]; lineStart: bool
         push(scheme + SEPARATOR);
         i += scheme.length - 1;
       }
-    } else if (c === "\\" && before !== c && SHARE.test(rest) && beforeBackslash.has(i + 2)) {
+    } else if (share && !at.delimiters.some(delimiter => share.includes(delimiter))) {
       push("\\\\");
       i++;
     } else if (c === "\\" && after !== undefined && /[!#%()*+\-?@[\]^_{|}~\\]/.test(after)) push(bare(c), true);
-    else if (c === "{" && (inBraces.has(i) || (at.inCell && MACRO_IN_CELL.test(rest)) || (raised && RAISED_MACRO.test(rest)))) push(bare("\\{"), true);
+    else if (c === "{" && (raised ? RAISED_MACRO : OPEN_MACRO).test(rest)) push(bare("\\{"), true);
     else if (start && /^(?:h[1-6]|bq)\./.test(rest)) push(SEPARATOR + c);
     else if (/^[:;][dp](?![a-z0-9])/i.test(rest)) push(c + SEPARATOR);
     else if (at.delimiters.includes(c)) push(`\\${c}`, true);
@@ -103,19 +99,13 @@ export function escape(text: string, at: { delimiters: string[]; lineStart: bool
   return parts;
 }
 
-/** The place of every character in what `pattern` finds. */
-function placesOf(pattern: RegExp, text: string): Set<number> {
-  const places = new Set<number>();
-  for (const { 0: found, index } of text.matchAll(pattern)) for (let i = 0; i < found.length; i++) places.add(index + i);
-  return places;
-}
-
 function needsEscape(c: string, before: string | undefined, after: string | undefined, rest: string, start: boolean): boolean {
   if ("[]{}|".includes(c)) return true;
   if ("*_-+^~".includes(c)) return !quiet(before, after) || (start && "*-".includes(c));
   if (c === "#") return start;
   if (c === "?") return before === "?" || after === "?" || after === undefined;
-  if (c === "!") return !(after && /[ \t\n]/.test(after)) && !(before && WORD.test(before));
+  // Spaces at the end of a line are left out, so there the sign would touch what comes next.
+  if (c === "!") return !/^! +[^ \t]/.test(rest) && !(before && WORD.test(before));
   if (c === "(" && EMOTICON.test(rest)) return true;
   return "()".includes(c) && before !== undefined && ":;".includes(before);
 }

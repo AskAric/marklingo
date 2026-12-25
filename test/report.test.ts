@@ -72,3 +72,10 @@ it("reports everything if nothing helps", () => {
   assert.match(output, /a[^]*b/);
   assert.deepEqual(warnings[0], { kind: "unsupported", line: 1, source: "a\n\nb", reason: "Jira cannot show this text" });
 });
+
+it("leaves only the wrong blocks as Markdown, however many there are", () => {
+  const target = broken(wiki => wiki.replaceAll("b\n\nc", "b\n\nx"));
+  const { output, warnings } = plain(convert("**a**\n\nb\n\nc\n\n".repeat(30), target, "break"));
+  assert.equal(output, "*a*\n\nb\n\n{noformat}\nc\n{noformat}\n\n".repeat(30).trim());
+  assert.equal(warnings.length, 30);
+});

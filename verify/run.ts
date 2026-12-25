@@ -30,28 +30,33 @@ function addNote(notes: Notes, what: string, count: number, examples: string[]) 
   notes.set(what, { count: known.count + count, examples: shortest([...known.examples, ...examples]) });
 }
 
-function run({ domain, wrong }: Check, { first, step }: Share): { size: number; report: Report } {
-  const report: Report = { checked: 0, noted: 0, violations: 0, examples: [], notes: new Map() };
-  const { size, at } = domain();
+/** Runs checks that have the same domain, each input through all of them. */
+function run(checks: Check[], { first, step }: Share): { size: number; report: Report }[] {
+  const reports = checks.map((): Report => ({ checked: 0, noted: 0, violations: 0, examples: [], notes: new Map() }));
+  const { size, at } = checks[0].domain();
   for (let index = first; index < size; index += step) {
     const input = at(index);
-    let noted = false;
-    let found: string | undefined;
-    try {
-      found = wrong(input, (what, example) => {
-        noted = true;
-        addNote(report.notes, what, 1, [example]);
-      });
-    } catch (error) {
-      found = `threw ${String(error).slice(0, 200)}`;
-    }
-    report.checked++;
-    if (noted) report.noted++;
-    if (found === undefined) continue;
-    report.violations++;
-    report.examples = shortest([...report.examples, `${JSON.stringify(input)}: ${found}`]);
+    for (const [i, { wrong }] of checks.entries()) runOne(wrong, input, reports[i]);
   }
-  return { size, report };
+  return reports.map(report => ({ size, report }));
+}
+
+function runOne(wrong: Check["wrong"], input: string, report: Report) {
+  let noted = false;
+  let found: string | undefined;
+  try {
+    found = wrong(input, (what, example) => {
+      noted = true;
+      addNote(report.notes, what, 1, [example]);
+    });
+  } catch (error) {
+    found = `threw ${String(error).slice(0, 200)}`;
+  }
+  report.checked++;
+  if (noted) report.noted++;
+  if (found === undefined) return;
+  report.violations++;
+  report.examples = shortest([...report.examples, `${JSON.stringify(input)}: ${found}`]);
 }
 
 /** What to check, from the command line. */
@@ -112,5 +117,7 @@ function listNotes(reports: Report[]) {
 if (isMainThread) await main();
 else {
   const { checks, share } = workerData as Job;
-  for (const index of checks) parentPort!.postMessage({ index, ...run(CHECKS[index], share) } satisfies Message);
+  for (const same of Map.groupBy(checks, index => CHECKS[index].domain).values()) {
+    for (const [i, result] of run(same.map(index => CHECKS[index]), share).entries()) parentPort!.postMessage({ index: same[i], ...result } satisfies Message);
+  }
 }

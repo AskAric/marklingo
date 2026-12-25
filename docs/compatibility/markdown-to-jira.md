@@ -1,42 +1,23 @@
 # Markdown to Jira
 
-Find what you write, and see what becomes of it in Jira. v2 and v3 are the two versions of Jira's REST API: v2 takes
-[wiki markup](https://jira.atlassian.com/secure/WikiRendererHelpAction.jspa?section=all), and v3 takes
+What works in both directions, and what the signs mean, is in [Compatibility](index.md). Here is the rest of what you can write
+in Markdown. v2 takes [wiki markup](https://jira.atlassian.com/secure/WikiRendererHelpAction.jspa?section=all), and v3 takes
 [ADF](https://developer.atlassian.com/cloud/jira/platform/apis/document/structure/).
-
-| | Your team sees | In `warnings` |
-| --- | --- | --- |
-| ✓ | The same as on GitHub | Nothing |
-| ≈ | Nearly the same. A detail is different. | `approximated` |
-| ✗ | The Markdown, just as you typed it | `unsupported` |
 
 The last column of each table shows the comment where it is not ✓. If only v2 is not ✓, that is the comment in v2.
 *What is different, or what to write instead, is in italics.*
 
-## Works in v2 and v3
+## Also works
 
-- Paragraphs and line breaks
-- Headings
-- Bold, italics, strikethrough
-- Bulleted, numbered and nested lists
-- Quotes
-- Tables
-- Code in a line
-- Code blocks
-- Links and bare addresses
-- Image on a line of its own
-- Rules
 - Line breaks written as HTML: `<br>`
-- Pairs of simple HTML tags: `H<sub>2</sub>O`. [These tags](#html-tags) work.
+- Pairs of simple HTML tags, such as `<b>`. [These tags](#html-tags) work.
 - HTML comments and unused link definitions: they show nothing
-
-Everything else is in the tables below.
 
 ## Lists
 
 | You write (Markdown) | v2 | v3 | Your team sees (Jira comment) |
 | --- | --- | --- | --- |
-| Task lists<br />`- [x] Stop the job` | ≈ | ≈ | ☑ Stop the job<br />*Nobody can tick it.* |
+| Task lists<br />`- [x] Stop the job` | ✗ | ✗ | `- [x] Stop the job`<br />*Bold text and links in it stay as you typed them, too. Use an ordinary list for them.* |
 | Numbered list that starts late<br />`3. Restart` | ✗ | ✓ | `3. Restart`<br />*Start the list at 1.* |
 | Numbered list that goes on after other text<br />`1. Stop`<br /><br />`Wait.`<br /><br />`2. Start` | ≈ | ✓ | 1. Stop<br />&nbsp;&nbsp;&nbsp;Wait.<br />2. Start<br />*The text between belongs to the first step, so the numbers stay right.* |
 | Paragraph after a nested list<br />`- Stop`<br />`  - Job A`<br /><br />`  Then wait.` | ✗ | ✓ | `- Stop`<br />`  - Job A`<br />`  Then wait.`<br />*Put the paragraph before the nested list.* |
@@ -62,7 +43,7 @@ lists, code blocks and images. So these stay as you typed them, inside the quote
 | Link without a full address<br />`[Setup](/docs/setup.md)` | ✗ | ✗ | `[Setup](/docs/setup.md)`<br />*Write the full address: `https://…`* |
 | Title of a link or image<br />`[Setup](https://example.com/ "Read me")` | ≈ | ≈ | [Setup](https://example.com/)<br />*The title is left out.* |
 | Code in a link<br />``[`backup`](https://example.com/)`` | ≈ | ✓ | [backup](https://example.com/)<br />*The code is ordinary text.* |
-| Brackets or vertical bar in the text of a link<br />`[[BUG-1] Slow](https://example.com/)` | ≈ | ✓ | \[[BUG-1](https://example.com/)\] [Slow](https://example.com/)<br />*The brackets are not part of the link.* |
+| Brackets or vertical bar in the text of a link<br />`[[BUG-1] Slow](https://example.com/)` | ≈ | ✓ | \[[BUG-1](https://example.com/)\] [Slow](https://example.com/)<br />*The brackets are not part of the link. A link with more than 50 of these signs stays Markdown.* |
 | Address with an underscore in the host name<br />`http://my_host/a` | ≈ | ✓ | [http://my_host/a](http://my_host/a)<br />*It is a link. On GitHub it is not.* |
 
 ## Images
@@ -88,7 +69,7 @@ lists, code blocks and images. So these stay as you typed them, inside the quote
 | Language of a code block that Jira does not know<br />```` ```mermaid ````<br />`A --> B`<br />```` ``` ```` | ≈ | ✓ | `A --> B`<br />*The code has no colours.* |
 | Empty lines around the code in a code block<br />```` ``` ````<br /><br />`stop`<br /><br />```` ``` ```` | ≈ | ✓ | `stop`<br />*The empty lines are left out.* |
 | Code block with all lines indented<br />```` ``` ````<br />`  if a:`<br />`    b`<br />```` ``` ```` | ≈ | ✓ | `if a:`<br />`  b`<br />*The spaces that all lines share are left out.* |
-| Code block with an indented first line<br />```` ``` ````<br />`  stop`<br />`start`<br />```` ``` ```` | ✗ | ✓ | ```` ``` ````<br />`  stop`<br />`start`<br />```` ``` ````<br />*Begin with a line that is not indented.* |
+| Code block with a first line that is indented more than another line<br />```` ``` ````<br />`  stop`<br />`start`<br />```` ``` ```` | ✗ | ✓ | ```` ``` ````<br />`  stop`<br />`start`<br />```` ``` ````<br />*Begin with a line that is not indented.* |
 
 ## Tables
 
@@ -130,6 +111,4 @@ These are rules of Markdown. Jira shows the same as GitHub, so there is no warni
 | `[https://e.com/a]` | No link. | `<https://e.com/a>` |
 | `[注]: 请先停止写入` | Nothing. This is the definition of a link. | `注：请先停止写入` |
 
-- **A single newline** is a line break, as in comments on GitHub. With `{ newline: "space" }` it is a space, as in files on
-  GitHub.
-- **A row of a table with more cells than the header** loses the cells that are too many.
+A row of a table with more cells than the header loses the cells that are too many.

@@ -18,7 +18,7 @@ import { ofAdf, ofMarkdown, same } from "../src/validator/meaning.ts";
 import { toWiki } from "../src/wiki/from-adf.ts";
 import { readWiki } from "../src/wiki/read.ts";
 import type * as Conversion from "./conversion.ts";
-import { addresses, codes, documents, DOCUMENTS, EMPHASIS, gaps, lines, linked, longTexts, MARKDOWN, neighbours, RARE, sources, tasks, texts, WIDE } from "./domains.ts";
+import { addresses, codes, documents, DOCUMENTS, EMPHASIS, gaps, lines, linked, longTexts, MARKDOWN, mixedMarkdown, neighbours, RARE, sources, tasks, texts, WIDE } from "./domains.ts";
 import type { Domain } from "./domains.ts";
 import { edits, markdownEdits, TAGS } from "./edits.ts";
 import { reference } from "./reference.ts";
@@ -35,22 +35,22 @@ type Notes = ReturnType<typeof notesOfMarkdown>;
  */
 type Way = { joins: boolean; tolerated?: Tolerated; second: (meant: Notes, shown: Notes) => boolean };
 const WIKI: Way = { joins: true, second: agree };
-const ADF: Way = { joins: false, tolerated: new Set(["alignment", "checkbox", "imageLine", "title", "codeFormat"]), second: agreeInAdf };
+const ADF: Way = { joins: false, tolerated: new Set(["alignment", "imageLine", "title", "codeFormat"]), second: agreeInAdf };
 const STRICT: Way = { joins: false, tolerated: new Set(), second: identical };
 const WAYS = [WIKI, ADF, STRICT];
 
-/** Whether nothing differs but what ADF has no place for: what `more` says of tables, tasks, titles and images in a line, and formatting on code. */
+/** Whether nothing differs but what ADF has no place for: what `more` says of tables, titles and images in a line, and formatting on code. */
 function agreeInAdf(meant: Notes, shown: Notes): boolean {
   const kept = (notes: Notes) => notes.map(note => {
     const looks = note.looks.split(",").filter((look, _, all) => !all.includes("code") || ["code", "high", "low"].includes(look)).join();
-    const more = note.at.endsWith("code") ? note.more : note.at.endsWith("image") ? note.more.replace(/, shares its line$/, "").replace(/ ?"[^"]*"$/, "") : "";
+    const more = note.at.endsWith("code") ? note.more : note.at.endsWith("image") ? JSON.parse(note.more.replace(/^shares its line: /, ""))[0] : "";
     return { ...note, looks, more };
   });
   return identical(kept(meant), kept(shown));
 }
 
-/** `adf` or `other` is what is compared with `tree`. `same` has the right answer for each of the WAYS. */
-type Case = { name: string; tree: Root; newline: "break" | "space"; adf?: AdfNode[]; other?: Root; same: boolean[] };
+/** `adf` or `other` is what is compared with `tree`. `same` gives the right answer for each of the WAYS. */
+type Case = { name: string; tree: Root; newline: "break" | "space"; adf?: AdfNode[]; other?: Root; same: () => boolean[] };
 
 const orNothing = <T>(get: () => T): T | undefined => {
   try {
@@ -69,13 +69,17 @@ export const orFalse = (answer: () => boolean): boolean => {
   }
 };
 
-/** The right answers. `notes` gives what the second opinion writes down of both sides. */
-const right = (notes: (joins: boolean) => [meant: Notes, shown: Notes]) => {
-  const all = new Map([true, false].map(joins => [joins, orNothing(() => notes(joins))]));
-  return WAYS.map(({ joins, second }) => {
-    const found = all.get(joins);
-    return found !== undefined && second(...found);
-  });
+/** The right answers, which are only looked for when somebody asks. `notes` gives what the second opinion writes down of both sides. */
+const right = (notes: (joins: boolean) => [meant: Notes, shown: Notes]): (() => boolean[]) => {
+  let answers: boolean[] | undefined;
+  return () => {
+    if (answers) return answers;
+    const all = new Map([true, false].map(joins => [joins, orNothing(() => notes(joins))]));
+    return (answers = WAYS.map(({ joins, second }) => {
+      const found = all.get(joins);
+      return found !== undefined && second(...found);
+    }));
+  };
 };
 
 const MORE_DOCUMENTS = [
@@ -88,11 +92,15 @@ const MORE_DOCUMENTS = [
 function* cases(size: number): Generator<Case> {
   yield* languages();
   yield* descriptions();
-  for (const newline of ["break", "space"] as const) {
-    for (const markdown of [...DOCUMENTS, ...MORE_DOCUMENTS]) yield* changed(markdown, newline);
-    yield* tags(newline);
-    for (const markdown of upTo(size)) yield* readings(markdown, newline);
-  }
+  yield* withLineEnds(size, "break");
+  // Without a line end in a text, both ways are the same.
+  for (const one of withLineEnds(size, "space")) if (hasLineEnd(one.tree) || (one.other && hasLineEnd(one.other))) yield one;
+}
+
+function* withLineEnds(size: number, newline: "break" | "space"): Generator<Case> {
+  for (const markdown of [...DOCUMENTS, ...MORE_DOCUMENTS]) yield* changed(markdown, newline);
+  yield* tags(newline);
+  for (const markdown of upTo(size)) yield* readings(markdown, newline);
 }
 
 /** Names of code languages, most of which mean the same as another one. */
@@ -114,15 +122,18 @@ function* languages(): Generator<Case> {
 
 /** Whether one description of an image is the same as another one. */
 function* descriptions(): Generator<Case> {
-  const all = [undefined, "", "a", "ab", "a b", " a b", "a b ", "a  b", "a \t\nb", "a b c", "a  b  c", "a~b", "s"];
-  for (const alt of all) {
-    const tree: Root = { type: "root", children: [{ type: "paragraph", children: [{ type: "image", url: "https://e.com/i", alt }] }] };
+  const all = [undefined, "", "a", "ab", "a b", " a b", "a b ", "a  b", "a \t\nb", "a b c", "a  b  c", "a~b", "s", 'a "b"'];
+  for (const [alt, title] of [...all.map(alt => [alt]), ["a", "b"]]) {
+    const tree: Root = { type: "root", children: [{ type: "paragraph", children: [{ type: "image", url: "https://e.com/i", alt, title }] }] };
     for (const other of all) {
       const adf: AdfNode[] = [{ type: "mediaSingle", content: [{ type: "media", attrs: { type: "external", url: "https://e.com/i", alt: other } }] }];
-      yield { name: `an image of ${JSON.stringify(alt)} and of ${JSON.stringify(other)}`, tree, newline: "break", adf, same: right(joins => [notesOf(tree, "break", joins), notesOfAdf(adf, !joins)]) };
+      yield { name: `an image of ${JSON.stringify([alt, title])} and of ${JSON.stringify(other)}`, tree, newline: "break", adf, same: right(joins => [notesOf(tree, "break", joins), notesOfAdf(adf, !joins)]) };
     }
   }
 }
+
+/** Whether it matters what a line end in a text becomes. */
+const hasLineEnd = (node: Nodes): boolean => (node.type === "text" ? /\n/.test(node.value ?? "") : "children" in node && (node.children ?? []).some(hasLineEnd));
 
 /** Whether a tag means the same as its text, in a line and alone. */
 function* tags(newline: "break" | "space"): Generator<Case> {
@@ -187,10 +198,12 @@ function answers({ ofMarkdown, ofAdf, same }: typeof Comparison): (one: Case) =>
       if (found?.tree !== tree || found.newline !== newline) last.set(join, (found = { tree, newline, meant: orNothing(() => ofMarkdown(resolve(tree, { join }), newline)) }));
       return [join, [found!.meant, other ? orNothing(() => ofMarkdown(resolve(other, { join }), newline)) : shownIn]];
     }));
-    return WAYS.every(({ joins, tolerated }, i) => {
+    const answers = expected();
+    // To throw is no answer. The library would not catch it.
+    return orFalse(() => WAYS.every(({ joins, tolerated }, i) => {
       const [meant, shown] = sides.get(joins)!;
-      return (meant !== undefined && shown !== undefined && orFalse(() => same(meant, shown, tolerated))) === expected[i];
-    });
+      return (meant !== undefined && shown !== undefined && same(meant, shown, tolerated)) === answers[i];
+    }));
   };
 }
 
@@ -315,10 +328,10 @@ function isWhereItSays(node: Nodes, markdown: string): boolean {
     // Line ends lose the spaces and signs of quotes next to them. In the address of a page, nothing is an escape.
     const seen = (text: string) => text.replaceAll(/[\s>]/g, "");
     const source = markdown.slice(start.offset, end.offset);
-    const read = source.replaceAll(/\\([!-/:-@[-`{-~])|&(amp|lt|gt|nbsp|#42);/g, (_, sign, name) => sign ?? { amp: "&", lt: "<", gt: ">", nbsp: " ", "#42": "*" }[name as string]);
-    return [source, read].some(text => seen(text) === seen(node.value));
+    const read = source.replaceAll(/\\([!-/:-@[-`{-~])|&(amp|lt|gt|nbsp|mp|#32|#42);/g, (_, sign, name) => sign ?? { amp: "&", lt: "<", gt: ">", nbsp: " ", mp: "\u2213", "#32": " ", "#42": "*" }[name as string]);
+    return [source, source.replaceAll("\\|", "|"), read].some(text => seen(text) === seen(node.value));
   }
-  if (node.type === "code" && !/^\s*(`{3}|~{3})/.test(markdown.slice(start.offset))) return !/\n[\s>]*$/.test(markdown.slice(start.offset, end.offset));
+  if (node.type === "code" && !/^\s*(`{3}|~{3})/.test(markdown.slice(start.offset))) return markdown.slice(start.offset, end.offset).split("\n").length === node.value.split("\n").length;
   if (node.type === "link" && !node.children.every(({ position }) => position!.start.offset! >= start.offset! && position!.end.offset! <= end.offset!)) return false;
   return !("children" in node) || node.children.every(child => isWhereItSays(child, markdown));
 }
@@ -352,7 +365,7 @@ const BLANK_ENDS = [
 
 export const parsing: Test<typeof Parser, Parsed> = {
   *cases(size) {
-    for (const markdown of every(DOCUMENTS, MARKED, texts(WIDE, 1), upTo(size), linked(3), sources(EMPHASIS, 4), sources(EMPHASIS, 5), SIGNS, longTexts(size * 10_000), addresses(2), MAIL, BLANK_ENDS, RARE, neighbours(), some(tasks(), 29))) yield { name: JSON.stringify(markdown), markdown };
+    for (const markdown of every(DOCUMENTS, MARKED, texts(WIDE, 1), upTo(size), linked(3), sources(EMPHASIS, 4), sources(EMPHASIS, 5), SIGNS, longTexts(size * 10_000), mixedMarkdown(size * 10_000), addresses(2), MAIL, BLANK_ENDS, RARE, neighbours(), some(tasks(), 29))) yield { name: JSON.stringify(markdown), markdown };
   },
   right: ({ parseMarkdown, plainLines }) => ({ markdown }) => {
     const plain = linesOf(markdown);

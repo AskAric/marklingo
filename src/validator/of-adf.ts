@@ -1,55 +1,56 @@
 // What ADF means, as Atlassian's parser reads it from wiki markup.
 import { TEXT_COLOR } from "../adf/adf.ts";
 import type { AdfMark, AdfNode } from "../adf/adf.ts";
-import { block, cellOf, code, expect, FORMATS, image, link, listItem, newLine, quote, table, unknown } from "./blocks.ts";
+import { block, cellOf, code, expect, image, link, listItem, newLine, quote, table, unknown } from "./blocks.ts";
 import type { Meaning, Part } from "./blocks.ts";
 
-/** The attributes that say nothing as long as they have this value. */
+/** The attributes that are read here. The one of a line break says that it is a line break. */
+const READ: Record<string, string[]> = {
+  heading: ["level"], codeBlock: ["language"], orderedList: ["order"], media: ["type", "url", "alt"], hardBreak: ["text"], link: ["href"], subsup: ["type"], textColor: ["color"],
+  listItem: ["isDone"], // Only a task that comes from Jira has it. back.ts says so.
+};
+/** Other attributes, which say nothing as long as they have this value. */
 const PLAIN: Record<string, unknown> = {
   localId: "", hideLineNumbers: false, isNumberColumnEnabled: false, layout: "default", __autoSize: false, colspan: 1, rowspan: 1, "mediaSingle.layout": "center",
   "media.id": "", "media.collection": "", "media.width": 200, "media.height": 183, "media.__external": false,
 };
+/** What holds nothing else. */
+const LEAVES = new Set(["text", "hardBreak", "rule", "media"]);
 
-/** Only text may have marks, and nothing may have an attribute that is not known. */
-function knownOnly(node: AdfNode | AdfMark, ...known: string[]) {
-  if ("marks" in node && node.marks?.length && node.type !== "text") throw new Error(`Unknown mark on ${node.type}`);
-  for (const [name, value] of Object.entries(node.attrs ?? {})) {
-    if (value != null && !known.includes(name) && value !== (PLAIN[`${node.type}.${name}`] ?? PLAIN[name])) throw new Error(`Unknown attribute ${node.type}.${name}`);
+/** Throws at what would be passed over otherwise. */
+function knownOnly({ type, attrs = {}, ...rest }: AdfNode | AdfMark) {
+  const { text, marks, content }: Partial<AdfNode> = rest;
+  if ((type === "text") !== (text !== undefined)) throw new Error(`Text on ${type}, or none`);
+  if (type !== "text" && marks?.length) throw new Error(`Unknown mark on ${type}`);
+  if (LEAVES.has(type) && content?.length) throw new Error(`Something in ${type}`);
+  for (const [name, value] of Object.entries(attrs)) {
+    if (value != null && !READ[type]?.includes(name) && value !== (PLAIN[`${type}.${name}`] ?? PLAIN[name])) throw new Error(`Unknown attribute ${type}.${name}`);
   }
 }
 
 export function ofAdf(nodes: AdfNode[]): Meaning[] {
   return nodes.flatMap((node): Meaning[] => {
-    const content = node.content ?? [];
-    switch (node.type) {
+    knownOnly(node);
+    const { type, attrs, content = [] } = node;
+    switch (type) {
       case "paragraph":
-        knownOnly(node);
         return block("p", content.map(pieceOf));
       case "heading":
-        knownOnly(node, "level");
-        return block("h", content.map(pieceOf), Number(node.attrs?.level));
+        return block("h", content.map(pieceOf), Number(attrs?.level));
       case "codeBlock":
-        knownOnly(node, "language");
-        return [code(content.map(textOf).join(""), String(node.attrs?.language ?? ""))];
+        return [code(content.map(textOf).join(""), String(attrs?.language ?? ""))];
       case "rule":
-        knownOnly(node);
         return [["rule"]];
       case "blockquote":
-        knownOnly(node);
         return quote(ofAdf(content));
       case "bulletList":
-        knownOnly(node);
         return [["ul", ...content.map(itemOf)]];
       case "orderedList":
-        knownOnly(node, "order");
-        return [["ol", Number(node.attrs?.order ?? 1), ...content.map(itemOf)]];
+        return [["ol", Number(attrs?.order ?? 1), ...content.map(itemOf)]];
       case "table":
-        knownOnly(node);
         return [table(content.map(rowOf), [])];
       case "mediaSingle":
-        knownOnly(node);
-        if (content.length !== 1) return unknown(node);
-        return content.map(imageOf);
+        return content.length === 1 ? content.map(imageOf) : unknown(node);
       default:
         return unknown(node);
     }
@@ -59,12 +60,12 @@ export function ofAdf(nodes: AdfNode[]): Meaning[] {
 function itemOf(node: AdfNode): Meaning {
   expect(node.type, "listItem");
   knownOnly(node);
-  return listItem(ofAdf(node.content ?? []), "none");
+  return listItem(ofAdf(node.content ?? []), node.attrs?.isDone as boolean | undefined);
 }
 
 function imageOf(node: AdfNode): Meaning {
-  expect(node.type, "media");
-  knownOnly(node, "type", "url", "alt");
+  knownOnly(node);
+  // Nothing but `media` may have this attribute.
   expect(String(node.attrs?.type), "external");
   return [...image(String(node.attrs?.url), String(node.attrs?.alt ?? "")), { unless: "imageLine", value: "own" }];
 }
@@ -87,31 +88,29 @@ function textOf(node: AdfNode): string {
 }
 
 function pieceOf(node: AdfNode): Part {
-  if (node.type === "hardBreak") {
-    knownOnly(node, "text");
-    return newLine;
-  }
-  expect(node.type, "text");
+  expect(node.type, "text", "hardBreak");
   knownOnly(node);
-  return {
-    text: node.text!,
-    marks: (node.marks ?? []).flatMap(mark => {
-      if (mark.type === "textColor" && mark.attrs?.color === TEXT_COLOR) {
-        knownOnly(mark, "color");
-        return [];
-      }
-      if (mark.type === "link") {
-        knownOnly(mark, "href");
-        return link(String(mark.attrs?.href));
-      }
-      if (mark.type === "subsup") {
-        knownOnly(mark, "type");
-        expect(String(mark.attrs?.type), "sub", "sup");
-        return String(mark.attrs?.type);
-      }
-      knownOnly(mark);
-      if (mark.type !== "code" && !FORMATS.includes(mark.type)) throw new Error(`Unknown mark ${mark.type}`);
-      return mark.type;
-    }),
-  };
+  return node.type === "hardBreak" ? newLine : { text: node.text!, marks: (node.marks ?? []).flatMap(markOf) };
+}
+
+function markOf(mark: AdfMark): string[] {
+  knownOnly(mark);
+  const { type, attrs } = mark;
+  switch (type) {
+    case "strong":
+    case "em":
+    case "strike":
+    case "underline":
+    case "code":
+      return [type];
+    case "link":
+      return [link(String(attrs?.href))];
+    case "subsup":
+      expect(String(attrs?.type), "sub", "sup");
+      return [String(attrs?.type)];
+    case "textColor":
+      return attrs?.color === TEXT_COLOR ? [] : unknown(mark);
+    default:
+      return unknown(mark);
+  }
 }

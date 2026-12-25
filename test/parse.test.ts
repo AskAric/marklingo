@@ -1,11 +1,12 @@
 // What Markdown is read as: what GitHub reads, and nothing of our own on top.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { List, Nodes, Paragraph, Root } from "mdast";
+import type { Link, List, Nodes, Paragraph, Root, Table } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 import { parseMarkdown, plainLines } from "../src/gfm/parse.ts";
+import { everything } from "../src/gfm/tree.ts";
 
 /** micromark as it is, without the fixes in `parse.ts`. */
 const plain = (markdown: string) => fromMarkdown(markdown, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] });
@@ -282,15 +283,27 @@ describe("bare addresses", () => {
     assert.deepEqual(link.position, { start: { line: 2, column: 3, offset: 9 }, end: { line: 2, column: 9, offset: 15 } });
   });
   describe("in a table have a `|` for `\\|`", () => {
+    fixed([["| <https://e.com/a\\|b> |\n| - |", `table(row(cell(link[https://e.com/a|b]("https://e.com/a|b"))))`]]);
     fixed([["| a |\n| - |\n| https://e.com/a\\|b |", `table(row(cell("a")) row(cell(link[https://e.com/a|b]("https://e.com/a|b"))))`]]);
     same([["https://e.com/a\\|b", `p(link[https://e.com/a\\|b]("https://e.com/a\\\\|b"))`]]);
   });
   it("are found fast in long texts", () => {
-    for (const part of ["https://e.com/a ", "[ https://e.com/a ", "(www._", "www.\t", "a@", "a@b.cd &amp; "]) {
+    for (const part of ["https://e.com/a ", "[ https://e.com/a ", "[ https://e.com/a *b* ", "(www._", "www.\t", "a@", "a@b.cd &amp; ", "<a "]) {
       const start = performance.now();
       parseMarkdown(part.repeat(20_000 / part.length));
       assert.ok(performance.now() - start < 2000, part);
     }
+  });
+});
+
+describe("is fast for", () => {
+  for (const [what, markdown] of Object.entries({
+    "a long paragraph of rows without a table": `a|b\n${"-|-|-\n".repeat(10_000)}`,
+    "many brackets that close nothing": "]".repeat(40_000),
+  })) it(what, () => {
+    const start = performance.now();
+    parseMarkdown(markdown);
+    assert.ok(performance.now() - start < 2000);
   });
 });
 
@@ -307,6 +320,18 @@ describe("a hard break in the text of an image", () => {
     ["![a\\\nb](c)", `p(image[c]("a\\nb"))`],
     ["[![a  \n*b*](c)](d) e\\\nf", `p(link[d](image[c]("a\\nb")) " e" br() "f")`],
   ]);
+});
+
+describe("the text of a task can define a link with the name of a footnote, and the link comes first", () => {
+  fixed([
+    ["- [x] [^1]: b\n\n[^1]\n\n[^1]: a", `ul(li[x](def[^1]("b"))) p(ref[^1]("^1")) note(p("a"))`],
+  ]);
+  same([["- [^1]: b\n\n[^1]", `ul(li(note(p("b")))) p(footnoteReference())`]]);
+});
+
+describe("a footnote in the text of an image is one, unless it has a space before it", () => {
+  same([["![^1]\n\n[^1]: a", `p("!" footnoteReference()) note(p("a"))`]]);
+  fixed([["![ ^1]\n\n[^1]: a", `p("![ ^1]") note(p("a"))`]]);
 });
 
 describe("definitions, used or not", () => same([
@@ -339,6 +364,32 @@ describe("what cmark-gfm reads in another way than micromark", () => {
     assert.equal(text("- a `b\n  c` d"), text("- a `b c` d"));
     assert.equal(text("`\n  a\n  `"), text("`a`"));
   });
+  describe("a line without the `>` of its quote or the spaces of its item keeps those at its start", () => fixed([
+    ["> a `b\n   c` d", `quote(p("a " code("b    c") " d"))`],
+    ["- a `b\n c` d", `ul(li(p("a " code("b  c") " d")))`],
+  ]));
+  describe("a declaration in a line of text wants a space after its name", () => fixed([
+    ["a <!DOCTYPE>", `p("a <!DOCTYPE>")`],
+    ["a <!D1 b>", `p("a <!D1 b>")`],
+  ]));
+  describe("an entity between `<` and `>` is one, too", () => fixed([
+    ["<https://e.com/?a&lt;b>", `p(link[https://e.com/?a<b]("https://e.com/?a<b"))`],
+    ["<a!b@e.com>", `p(link[mailto:a!b@e.com]("a!b@e.com"))`],
+  ]));
+  describe("a tag loses the spaces at the start of its lines, but not in a line without the `>` of its quote", () => fixed([
+    ["a <b\n     c>", `p("a " html("<b\\nc>"))`],
+    ["> a <b\n   c>", `quote(p("a " html("<b\\n   c>")))`],
+  ]));
+  describe("a tag in a table has a `|` for `\\|`", () => fixed([["| <a b=\"\\|\"> |\n| - |", `table(row(cell(html("<a b=\\"|\\">"))))`]]));
+  describe("a paragraph with a line of dashes that fits no row has no table", () => fixed([
+    ["a\n-|-\n-|-", `p("a\\n-|-\\n-|-")`],
+    ["|\n|-\n|-", `p("|\\n|-\\n|-")`],
+  ]));
+  describe("a line of dashes after 4 spaces is only text, and can be the first row", () => fixed([["a\n    |-\n|-", `p("a") table(row(cell("-")))`]]));
+  describe("indented code that ends a quote or list can have more than one line", () => fixed([
+    ["> # a\n    b\n\n    c\nd", `quote(h1("a")) code("b\\n\\nc") p("d")`],
+    ["10.  # a\n    b\n    c", `ol10(li(h1("a"))) code("b\\nc")`],
+  ]));
   it("a declaration in small letters is text", () => {
     assert.match(text("<!a>"), /"type":"text","value":"<!a>"/);
     assert.match(text("a <!a> b"), /"type":"text","value":"a <!a> b"/);
@@ -373,4 +424,25 @@ describe("tasks, as cmark-gfm reads them", () => {
     ["- [ ] a [x]", `ul(li[x](p("a [x]")))`],
     ["- [ ] a\n  [x]", `ul(li[ ](p("a\\n[x]")))`],
   ]);
+});
+
+it("a value without quotes can have a slash in it", () => {
+  assert.equal(parseMarkdown("<a href=/x>\n**b**").children[0].type, "html");
+  assert.deepEqual(everything(parseMarkdown("> x <a href=\n> b/c>")).map(({ type }) => type), ["root", "blockquote", "paragraph", "text", "html"]);
+  assert.equal(parseMarkdown("<a b=c=d>").children[0].type, "paragraph");
+  assert.deepEqual(everything(parseMarkdown("x <a href=https://e.com/>")).map(({ type }) => type), ["root", "paragraph", "text", "html"]);
+});
+
+it("a form feed or a vertical tab is a part of an address, and no space", () => {
+  for (const sign of ["\f", "\v"]) {
+    const [link] = (parseMarkdown(`https://e.com/${sign}a`).children[0] as Paragraph).children;
+    assert.equal((link as Link).url, `https://e.com/${sign}a`);
+    assert.deepEqual(everything(parseMarkdown(`a${sign}www.e.com`)).map(({ type }) => type), ["root", "paragraph", "text"]);
+  }
+});
+
+it("an address of mail does not reach into the next cell of a table", () => {
+  const cells = (row: string) => ((parseMarkdown(`| a | b |\n| - | - |\n${row}`).children[0] as Table).children[1].children).map(({ children }) => children.map(({ type }) => type));
+  assert.deepEqual(cells("| <a!b|c@e.com> |"), [["text"], ["link", "text"]]);
+  assert.deepEqual(cells("| <a!b\\|c@e.com> | d |"), [["link"], ["text"]]);
 });

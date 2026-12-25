@@ -29,14 +29,15 @@ const TRUSTED: Trusted[] = [
       [/^(export )?const (space|newLine) /, /^(text: )?"/, "The two only have to differ from each other."],
       [/^(export const (code|quote|listItem|cellOf) =|\["image",|return \["(table|p)",)/, /^"(code|quote|item|header|cell|image|table|p)",?  →/, "Both sides get the same name, and nothing else looks like it."],
       [/value: sharesLine\(/, /^"shared"/, "It only has to differ from the other one."],
-      [/^return checked == null \?/, /^"checkbox"/, "It only has to differ from the other one."],
+      [/^export const listItem =/, /^"(done|open)?"/, "It only has to differ from the other ones."],
       [/^return \[\.\.\.image\(String\(/, /^unless: "imageLine"/, "Only the name on the side that is meant is read."],
       [/^return i === 0 \? parts/, /^\?  →  && false/, "Both sides get the same in front."],
       // What nothing reads.
       [/^import \{.* unknown\b/, /^unknown  →/, "It is there to throw, and so does a name that is not there."],
       [/^phrases\(\[node\], \[\], newline\)/, /^(\[\],|newline)  →/, "A comment or line break has no use for them, and all other HTML throws."],
+      [/^return \["table", \{ unless/, /^(0  →  1|\?\?  →  &&)/, "Only a table from Jira has a short header row or an empty row. test/back.test.ts has both."],
       [/^return marks\.some\(isLink\) \? unknown\(node\)/, /^text: ""/, "An image is shown, not its text."],
-      [/^const label /, /^marks: \[\]  →/, "It has no marks either way."],
+      [/^(heading: \["level"\]|listItem: \["isDone"\]|return listItem\(ofAdf)/, /isDone/, "Only a task from Jira has it. test/back-check.test.ts breaks it."],
       [/^return run\.map\(/, /^text,  →/, "Only the marks of these are read."],
       [/^const known = \(name \?\? ""\)/, /^""  →  "~"/, "The comparison always has a name, if only an empty one."],
       // Conditions that change nothing.
@@ -46,7 +47,6 @@ const TRUSTED: Trusted[] = [
       [/^if \(known\.get\(marks\)/, /^(known\.get\(marks\)\?\.other !== other  →  true|\.get\(marks\)|marks|other,)/, "It only saves comparing the same marks again."],
       [/^while \(from < to/, /^<  →/, "After the last character comes none, which is no space."],
       [/^const bars = /, /^"title:"  →/, "Where these signs are taken out of links, titles are left out before."],
-      [/^if \(href !== undefined\) link\.push/, /^href !== undefined  →  true/, "It only saves work: what is in no link has none to lose."],
       [/^const width = rows/, /^0  →  1/, "No table that Markdown has is without cells."],
       [/^return lines\.slice/, /^\.join\("\\n"\)  →/, "A list of lines is the same exactly when the text of it is."],
     ],
@@ -64,20 +64,53 @@ const TRUSTED: Trusted[] = [
   {
     test: parsing,
     module: "src/gfm/parse.ts",
-    files: ["src/gfm/parse.ts", "src/gfm/emphasis.ts", "src/gfm/addresses.ts", "src/gfm/tasks.ts"],
+    files: ["src/gfm/parse.ts", "src/gfm/emphasis.ts", "src/gfm/addresses.ts", "src/gfm/tasks.ts", "src/gfm/tables.ts", "src/gfm/take.ts"],
     harmless: [
       [/\.charCodeAt\(0\)/, /^0  →  nothing/, "Without a number, it is the first character, too."],
       [/^for \(const \[, token\] of blank\)/, /^(token\.type === "codeFlowValue"  →  true|"linePrefix"  →)/, "Nothing is made of blank lines after code, whatever they are called."],
       [/^this\.enter\(this\.stack\.some/, /^type: "text"/, "An image keeps the text of what is in it, and not what it is."],
+      [/^const ofMicromark\b/, /^insideSpan: \{\},  →/, "It only saves doing the same twice."],
+      [/^for \(const node of everything\(root\)\)/, /^("url"|for \()/, "This check leaves out these spaces, too. test/parse.test.ts has them."],
+      [/^name: "htmlStart"/, /./, "It only must not be the name that is turned off."],
+      [/^const withValues = /, /^"a"  →/, "Any sign does that a value can have."],
+      [/^const ends = /, /^[![\\] in /, "It only saves time: micromark looks at the mark itself, too."],
+      [/^const name = /, /^[\^\\[] in /, "It only saves time: no link and no footnote has such a name."],
+      // addresses.ts
+      [/^let \[bracket, at\]/, /^(undefined|0)/, "It is set before anything asks for it."],
+      [/^if \(bracket && events\[at\]/, /^(if |bracket && .*  →  false)/, "It only saves time."],
+      [/^at = events\.findLastIndex/, /^"address"  →/, "It only saves time."],
+      [/^const \[scheme\] = /, /^8  →  9/, "None is longer than `https://`, which has 8 signs."],
+      [/^const before = /, /^" "  →/, "Any sign does that can be before an address."],
+      [/^return context\.sliceStream/, /^\.\.\.start/, "micromark only looks at the other two."],
+      [/^const start = scheme/, /^0  →  1/, "With one `w` less there are as many parts."],
+      [/^const first = /, /^32  →  33/, "No address starts with a space, and none with a `!`."],
+      [/^const \[(domain|address)\] = /, /^\^ in/, "Nothing at all fits, too, so it never looks further than the start."],
+      [/^const isLast = /, /^0  →  1/, "After the first piece comes a number, for a tab or a line end."],
+      [/^const parts = /, /^0  →  1/, "The first sign is no `_`: that is refused before."],
+      [/^const \[, address = ""\]/, /^(""  →  "~"|[ <]*in )/, "Neither is an address, and it saves time."],
+      [/^return MAIL\.test/, /^"autolinkMarker"  →/, "Nothing asks for the name."],
+      [/title: null/, /^title: null/, "Nothing asks for the title of an address."],
+      [/^node\.children = /, /^(\.includes\("@"\)|"@"  →)/, "It only saves time."],
+      [/^let \[next, before, after\]/, /./, "The first address sets them."],
+      [/^if \(at !== next\)/, /^""  →  "~"/, "Only a `:`, a `.` and `xmpp:` matter in them."],
+      [/^for \(const \[part\] of source\.slice/, /^(position|[-!/:@[{~] in )/, "It only saves time, a text starts after the backslash of its first sign, or a `\\1` stays as it is."],
       // tasks.ts
       [/^const LINE = /, /^[\^\\] in/, "A match that starts later is too short, and a `]` needs no backslash."],
       [/^export const DONE = /, /^\\ in/, "A `]` needs no backslash."],
       [/^const start = source\.lastIndexOf/, /^(-  →|1  →  2)/, "At this place is a `[`, and no line end."],
       [/^return \{ before: offset/, /^(<  →  <=|0  →  1)/, "The line ends after the `[`, so never that early."],
-      [/^(if \(!isTask\) return nok|effects\.consume|return code === null)/, /^(code|nok)  →  nothing/, "micromark does not use it, and a paragraph takes any text."],
-      [/^effects\.(enter|exit)\("(linePrefix|taskMarker)"\)/, /^"(linePrefix|taskMarker)"  →/, "Nothing asks for the name."],
-      [/^return code === null/, /^(<|-|-2)  →/, "Spaces and tabs are gone by then."],
+      // take.ts and tables.ts
+      [/^export const isLineEnd = /, /^(<|-|-2)  →/, "Spaces and tabs are gone by then."],
+      [/(ok|done|rest|next|end|text|\})\)?\(code\)+;$/, /^code  →  nothing/, "micromark does not use it."],
+      [/^effects\.exit\(type\);/, /^type  →  nothing/, "micromark does not use it."],
+      [/effects\.(enter|exit)\("(linePrefix|lineEnding|tableHead)"\)/, /^"\w+"  →/, "Nothing asks for the name."],
+      [/^const TYPES\b/, /^"( |\\t)": "whitespace"  →/, "Nothing asks for the name."],
+      [/^return lines\.has\(line\)/, /^"escapeMarker"  →/, "Nothing asks for the name."],
+      [/^let (first|start) = /, /^(line: |offset: )?0,?  →/, "It is set before anything asks for it, or there is no such line."],
+      [/^for \(let above/, /^<  →  <=/, "The first row of the table is one of these lines, too."],
+      [/^\}, nok\);/, /^nok  →/, "A paragraph takes any text."],
       // emphasis.ts
+      [/^resolveAll: /, /^(\.some\(isRun\)|\?)  →  (nothing|\|\| true)/, "It only saves time."],
       [/^const flanked = /, /^\.\.\.construct,  →/, "Only its name is left out, which nothing asks for."],
       [/^let left = /, /^\.\.\.run\.start,  →/, "What is before this piece of a line is a tab or line end, so a space, and so is nothing at all."],
       [/^let right = /, /^(<  →  <=|0  →  1)/, "A run is not empty, so it does not end before the first sign of a piece."],
@@ -85,7 +118,6 @@ const TRUSTED: Trusted[] = [
       [/^if \(sign !== "~"\) right/, /^(sign !== "~"  →  true|"~"  →  "")/, "After a run of ~ there is no other ~."],
       [/^if \(sign !== "~"\) right/, /^\^ in/, "Only the first sign is used, and it stays unless it is a ~."],
       [/^const \[before = " ", after = " "\]/, /^(\.slice\((-2|0, 2)\)  →|-2  →  nothing|2  →)/, "Only the sign next to the run is used. The rest is cut off to save time."],
-      [/^return ok\(code\);/, /^code  →/, "micromark does not use it."],
       [/^(if \(kind === "exit"|if \(!run \|\| event\[0\] === "exit"\))/, /^===  →  !==/, "Every run is entered and left, with nothing in between."],
       [/^const used = Math\.min\(/, /^2  →  nothing/, "micromark takes no more than two at a time either."],
     ],
@@ -93,7 +125,7 @@ const TRUSTED: Trusted[] = [
   {
     test: converting,
     module: "verify/conversion.ts",
-    // Not approximated.ts, culprits.ts and the like: this check notices a wrong report, but not one that names too much or another reason. test/ has those.
+    // Not approximated.ts, culprits.ts, repair.ts and the like: this check notices a wrong report, but not one that names too much or another reason. test/ has those.
     files: ["src/gfm/tree.ts", "src/converter/report.ts"],
     harmless: [
       [/^export const rootOf = /, /^type: "root"/, "Only for the compiler: what gets one only looks at its children."],
@@ -241,7 +273,9 @@ function work({ module, file, skipped, steps }: Task) {
       return url.startsWith(`${broken}?version=`) ? { format: "module", source: job.code, shortCircuit: true } : next(url, context);
     },
   });
-  const all = [...cases(2)].filter(one => !skipped.has(one.name));
+  const inOrder = [...cases(2)].filter(one => !skipped.has(one.name));
+  // Inputs next to each other notice the same. So a few from everywhere come first, and most versions fail at once.
+  const all = [...inOrder.filter((_, i) => i % 100 === 0), ...inOrder.filter((_, i) => i % 100 !== 0)];
   const tryOne = async (): Promise<Result> => {
     let isRight: (one: never) => boolean;
     try {

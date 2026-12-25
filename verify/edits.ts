@@ -46,21 +46,34 @@ function* change(node: Json, content: "content" | "children"): Generator<{ name:
     const at = (...others: Json[]) => withChildren([...children.slice(0, i), ...others, ...children.slice(i + 1)]);
     yield { name: `${child.type} left out`, node: at() };
     yield { name: `${child.type} doubled`, node: at(child, child) };
-    if (children[i + 1]) yield { name: `${child.type} and ${children[i + 1].type} swapped`, node: withChildren([...children.slice(0, i), children[i + 1], child, ...children.slice(i + 2)]) };
+    const next = children[i + 1];
+    const both = (...others: Json[]) => withChildren([...children.slice(0, i), ...others, ...children.slice(i + 2)]);
+    if (next) yield { name: `${child.type} and ${next.type} swapped`, node: both(next, child) };
+    if (next && child[content]) yield { name: `${next.type} moved into ${child.type}`, node: both({ ...child, [content]: [...(child[content] as Json[]), next] }) };
+    if (next?.[content] && child[content]) yield { name: `${child.type} and ${next.type} made one`, node: both({ ...child, [content]: [...(child[content] as Json[]), ...(next[content] as Json[])] }) };
     if (child[content]) yield { name: `${child.type} taken off its content`, node: at(...(child[content] as Json[])) };
     if ((child[content] as Json[] | undefined)?.length! > 1) {
       const inner = child[content] as Json[];
       yield { name: `${child.type} cut in two`, node: at({ ...child, [content]: inner.slice(0, 1) }, { ...child, [content]: inner.slice(1) }) };
     }
-    for (const type of content === "content" ? ADF_TYPES : MARKDOWN_TYPES) if (type !== child.type) yield { name: `${child.type} made ${type}`, node: at({ ...child, type }) };
+    for (const type of content === "content" ? ADF_TYPES : MARKDOWN_TYPES) if (type !== child.type && (type !== "inlineCode" || "value" in child)) yield { name: `${child.type} made ${type}`, node: at({ ...child, type }) };
     for (const { name, node } of change(child, content)) yield { name, node: at(node) };
     for (const key of ["text", "value"]) {
       const text = typeof child[key] === "string" ? [...child[key]] : [];
-      for (let i = 1; i < text.length; i++) yield { name: `${child.type} cut in two`, node: at({ ...child, [key]: text.slice(0, i).join("") }, { ...child, [key]: text.slice(i).join("") }) };
+      for (let i = 1; i < text.length; i++) {
+        const [start, end] = [text.slice(0, i), text.slice(i)].map(part => ({ ...child, [key]: part.join("") }));
+        yield { name: `${child.type} cut in two`, node: at(start, end) };
+        for (const mark of (child.marks ?? []) as Json[]) {
+          const marks = (child.marks as Json[]).filter(other => other !== mark);
+          yield { name: `${mark.type} left off the start of ${child.type}`, node: at({ ...start, marks }, end) };
+          yield { name: `${mark.type} left off the end of ${child.type}`, node: at(start, { ...end, marks }) };
+        }
+      }
     }
   }
   if (node.type === "document") return;
   if (content === "content") {
+    if (node.type !== "text") yield { name: `text added to ${node.type}`, node: { ...node, text: "a" } };
     for (const attribute of ["color", "title", "colspan", "order", "language", "level", "href", "width", "height", "layout", "collection", "panelType", "text", "__external"]) yield { name: `${node.type}.${attribute} added`, node: { ...node, attrs: { ...(node.attrs as object), [attribute]: 7 } } };
     for (const name of Object.keys((node.attrs as object) ?? {})) for (const value of [7, undefined]) yield { name: `${node.type}.${name} made ${value}`, node: { ...node, attrs: { ...(node.attrs as object), [name]: value } } };
     const marks = (node.marks ?? []) as Json[];
@@ -82,9 +95,10 @@ function* change(node: Json, content: "content" | "children"): Generator<{ name:
   } else {
     for (const name of ["checked", "start", "depth", "lang", "meta", "title", "url", "alt", "value", "ordered", "align", "spread", "identifier", "data", "colour"]) yield { name: `${node.type}.${name} changed`, node: { ...node, [name]: node[name] === 7 ? 8 : ["url", "value", "alt", "lang"].includes(name) ? "other" : name === "align" ? ["right"] : 7 } };
     yield { name: `${node.type}.colour made null`, node: { ...node, colour: null } };
-    for (const name of ["start", "checked", "url", "value", "depth"]) if (node[name] != null) yield { name: `${node.type}.${name} left out`, node: { ...node, [name]: undefined } };
+    for (const name of ["start", "checked", "url", "depth"]) if (node[name] != null) yield { name: `${node.type}.${name} left out`, node: { ...node, [name]: undefined } };
     if (typeof node.url === "string") yield { name: "title made empty", node: { ...node, title: "" } };
     if (typeof node.url === "string") for (const url of hrefs(node.url)) yield { name: "address changed", node: { ...node, url } };
+    if (Array.isArray(node.align)) for (const i of node.align.keys()) for (const side of [null, "left", "center", "right"]) yield { name: `column ${i + 1} made ${side}`, node: { ...node, align: node.align.with(i, side) } };
     if (node.type === "html") for (const value of [...TAGS, ...PAIRS]) yield { name: `tag made ${value}`, node: { ...node, value } };
   }
   for (const key of ["text", "value"]) {

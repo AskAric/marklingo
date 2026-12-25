@@ -1,6 +1,8 @@
 // What a live Jira Cloud site made of wiki markup in December 2026. live.json has every spelling that was
 // posted through REST v2, and what REST v3 then said it shows, in the notation of `show`.
 // The names of a database in five of them were replaced afterwards by others of the same form.
+// Not tried: Jira Data Center, a comment posted through REST v3, and what NOT_TRIED has below. docs/ is for the users of
+// the library, so it says nothing of this.
 // No Jira site is needed to run this, so it cannot tell whether Jira has changed since.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -21,13 +23,13 @@ const posted: [wiki: string, jira: string][] = [
 ];
 const wasPosted = (piece: string) => posted.some(([wiki]) => wiki.includes(piece));
 
-/** Where the parser is known to differ from Jira. docs/scope-and-limits.md tells of it: a change here is one there. */
+/** Where the parser is known to differ from Jira: it has an empty line less. */
 const DIFFERENT = [
   { wiki: "* \u00a0\n*# a\n* b", jira: 'ul(li(p("\u00a0"), ol(li(p("a")))), li(p("b")))', parser: 'ul(li(ol(li(p("a")))), li(p("b")))' },
 ];
 
 describe("Atlassian's parser", () => {
-  it("has 143 spellings to be compared on, as the documentation says", () => assert.equal(new Set(posted.map(([wiki]) => wiki)).size, 143));
+  it("has 143 spellings to be compared on", () => assert.equal(new Set(posted.map(([wiki]) => wiki)).size, 143));
 
   // Also fails when a known difference is gone.
   it("reads them as Jira did, but for the known difference", () => {
@@ -75,9 +77,17 @@ const NOT_TRIED: Record<string, [markdown: string, piece: string]> = {
   "an address that is not on the web": ["[a](tel:1)", "[a|tel:1]"],
   "a mail address": ["[a](mailto:b@e.com)", "[a|mailto:b@e.com]"],
   "an address that is not to be a link": ["[https://e.com/a](b.md)", "\\[https{color}{color}://e.com/a\\]"],
+  "an address with a word in place of the port": ["https://e.com:PORT/", "[https://e.com:PORT/]"],
   "a bracket in a table cell, with one that ends it in a later cell": ["| [0 | 1] |\n| - | - |", "{color:#172b4d}\\[{color}0"],
   "the same in code": ["| `[0` | 1] |\n| - | - |", "{color:#172b4d}{{\\[0}}{color}"],
   "an exclamation mark in a table cell, with another in a later cell": ["| !0 | 1! |\n| - | - |", "{color:#172b4d}\\!{color}0"],
+  "an exclamation mark at the end of a table cell, with another in a later cell": ["| !&#32; | b! |\n| - | - |", "||{color:#172b4d}\\!{color}||b!||"],
+  "an exclamation mark before a tab": ["!\ta!", "\\!\ta!"],
+  "a backslash at the end of bold text": ["**a\\\\** b", "{*}a{*}{color:#172b4d}\\{color} b"],
+  "a brace before a vertical bar in a table": ["| {\\| |\n| - |", "{color:#172b4d}\\{{color}{color:#172b4d}|{color}"],
+  "the name of a macro in a list": ["- {color:red}\n- :D", "* {color:#172b4d}\\{{color}color:red\\}\n* :{color}{color}D"],
+  "the same in code in a list": ["- `{color:red}`\n- :D", "* {color:#172b4d}{{\\{color:red\\}}}{color}"],
+  "an item with nothing but a space": ["- &nbsp;", "* \u200b\u00a0"],
   "the name of a macro high up": ["a<sup>{color}</sup>", "{^}{color:#172b4d}\\{{color}color\\}{^}"],
   "Markdown left as it is, with many signs in a row": ["![a](b.png)", "\\!\\[a\\](b.png)"],
   "an image": ["![a](https://e.com/i)", "!https://e.com/i|alt=a!"],
@@ -101,7 +111,7 @@ describe("what the library writes", () => {
   for (const [name, [markdown, piece]] of Object.entries(NOT_TRIED)) {
     it(`has not been tried: ${name}`, () => {
       assert.ok(markdownToWiki(markdown).wiki.includes(piece), "The library no longer writes this. Take it off the list.");
-      assert.ok(!wasPosted(piece), "This was posted to Jira. Take it off the list, here and in docs/scope-and-limits.md.");
+      assert.ok(!wasPosted(piece), "This was posted to Jira. Take it off the list.");
     });
   }
 

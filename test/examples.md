@@ -126,28 +126,23 @@ REST v3. In `warnings`, `approximated`: This library does not align the columns 
 - [ ] Restart
 ```
 
-REST v2. In `warnings`, `approximated`: This library writes a checkbox as the sign ☑ or ☐ (line 1), This library writes a checkbox as the sign ☑ or ☐ (line 2).
+REST v2. In `warnings`, `unsupported`: This library does not convert task lists (line 1).
 
 ```jira
-* ☑ Stop the job
-* ☐ Restart
+\- \[x\] Stop the job
+\- \[ \] Restart
 ```
 
-REST v3. In `warnings`, `approximated`: This library writes a checkbox as the sign ☑ or ☐ (line 1), This library writes a checkbox as the sign ☑ or ☐ (line 2).
+REST v3. In `warnings`, `unsupported`: This library does not convert task lists (line 1).
 
 ```json
 [
   {
-    "type": "bulletList",
+    "type": "paragraph",
     "content": [
-      {
-        "type": "listItem",
-        "content": [{"type":"paragraph","content":[{"type":"text","text":"☑ Stop the job"}]}]
-      },
-      {
-        "type": "listItem",
-        "content": [{"type":"paragraph","content":[{"type":"text","text":"☐ Restart"}]}]
-      }
+      {"type":"text","text":"- [x] Stop the job"},
+      {"type":"hardBreak"},
+      {"type":"text","text":"- [ ] Restart"}
     ]
   }
 ]

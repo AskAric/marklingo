@@ -1,33 +1,18 @@
 # marklingo
 
-marklingo is a TypeScript library that converts between GitHub Flavored Markdown (GFM) and the two formats of Jira:
-wiki markup (REST v2) and ADF (REST v3). What both sides have is converted exactly. What Jira cannot do is
-detected, reported and documented.
+**Put Markdown into Jira without losing text.**
 
-```ts
-import { markdownToWiki } from "marklingo";
+Jira does not read Markdown. Send it `# Done`, and your team sees a numbered list: "1. Done". marklingo is a TypeScript
+library that converts your Markdown into what Jira reads, and tells you what will look different. It also converts Jira
+comments into Markdown.
 
-const { wiki, warnings } = markdownToWiki("Buy **apples**\n\n- [x] Take a backup\n\n> # Later");
-console.log(wiki);
-for (const { line, kind, reason } of warnings) console.log(`Line ${line}, ${kind}: ${reason}`);
-```
+**[Try it online](https://askaric.github.io/marklingo/try)** · [Documentation](https://askaric.github.io/marklingo/)
 
-Prints:
-
-```text
-Buy *apples*
-
-* ☑ Take a backup
-
-
-{quote}
-\# Later
-{quote}
-Line 3, approximated: This library writes a checkbox as the sign ☑ or ☐
-Line 5, unsupported: Jira cannot show this heading in a quote
-```
-
-What Jira cannot show stays as you wrote it. So the result can always be sent, and no text is lost.
+| You write (Markdown) | Your team sees (Jira comment) | marklingo tells you |
+| --- | --- | --- |
+| `Restart **after** the backup.` | Restart **after** the backup. | Nothing, because it is the same |
+| `- [x] Take a backup` | `- [x] Take a backup` | This library does not convert task lists |
+| `> # Rollback` | `# Rollback` in a quote | Jira cannot show this heading in a quote |
 
 ## Install
 
@@ -35,57 +20,57 @@ What Jira cannot show stays as you wrote it. So the result can always be sent, a
 npm install marklingo
 ```
 
-You need Node 24 or later.
+You need Node 24 or later. If `npm audit` reports a vulnerability, see [Getting started](docs/getting-started.md#install).
 
-`npm audit` reports [a vulnerability in prosemirror-view](https://github.com/advisories/GHSA-c8x8-7fp4-3x9w), which comes with
-Atlassian's parser. It is about pasting into an editor. marklingo does not load that package.
+## Use
 
-## Functions
+```ts
+import { markdownToWiki } from "marklingo";
 
-| Jira's REST API | From Markdown | To Markdown |
+const { wiki, warnings } = markdownToWiki("# Done\n\nRestart **after** the backup.\n\n> ## Rollback");
+console.log(wiki);
+console.log("------");
+for (const { line, reason } of warnings) console.log(`Line ${line}: ${reason}`);
+```
+
+Prints:
+
+```text
+h1. Done
+
+Restart *after* the backup.
+
+{quote}
+\## Rollback
+{quote}
+------
+Line 5: Jira cannot show this heading in a quote
+```
+
+`wiki` is the text for your Jira comment. The function you need depends on the version of Jira's REST API that your code uses:
+
+| Jira's REST API | Markdown to Jira | Jira to Markdown |
 | --- | --- | --- |
-| [v2](https://developer.atlassian.com/cloud/jira/platform/rest/v2/intro/#version), [wiki markup](https://jira.atlassian.com/secure/WikiRendererHelpAction.jspa?section=all) | `markdownToWiki` | `wikiToMarkdown` |
-| [v3](https://developer.atlassian.com/cloud/jira/platform/rest/v3/intro/#version), [ADF](https://developer.atlassian.com/cloud/jira/platform/apis/document/structure/) | `markdownToAdf` | `adfToMarkdown` |
+| v2, with wiki markup | `markdownToWiki` | `wikiToMarkdown` |
+| v3, with ADF (Atlassian Document Format) | `markdownToAdf` | `adfToMarkdown` |
 
-`wikiToAdf` converts from v2 to v3. Each function returns its result and a list, `warnings`.
+`wikiToAdf` converts a comment from v2 to v3.
 
-## Documentation
+## Why you can rely on it
 
-- [Getting started](docs/getting-started.md): install, convert, and what to do with the result.
-- [Correctness](docs/correctness.md): why you can rely on an empty list of warnings.
-- [Compatibility: Markdown to Jira](docs/compatibility/markdown-to-jira.md): what Jira shows for each feature of Markdown.
-- [Compatibility: Jira to Markdown](docs/compatibility/jira-to-markdown.md): what Markdown cannot hold of a Jira comment.
-- [Scope and limits](docs/scope-and-limits.md): what is supported, what is not checked, and what nobody has tried yet.
-- [llms.txt](docs/public/llms.txt): for AI models that write Markdown for Jira.
+- **No text is lost.** What Jira cannot show stays as you typed it, such as `## Rollback` above.
+- **Every result is checked before you get it.** marklingo reads the result with Atlassian's official libraries, and compares
+  it with your Markdown.
+- **Differences are in `warnings`,** each with its line and reason. If the list is empty, Jira shows the same as you wrote.
 
-## Scope
+[Correctness](docs/correctness.md) shows how this works, and [Scope and limits](docs/scope-and-limits.md) says what is not checked.
 
-- **Markdown** is GFM, as GitHub's own parser reads it: [cmark-gfm](https://github.com/github/cmark-gfm) 0.29.0.gfm.14 with
-  tables, strikethrough, autolinks, task lists and footnotes.
-- **Jira** is REST v2 and REST v3.
+## Learn more
 
-## Development
-
-| Command | What it does |
-| --- | --- |
-| `npm test` | Runs the tests. Takes seconds. |
-| `npm run typecheck` | Checks the types. |
-| `npm run verify` | Tries every input up to a size, about 2.2 million. Slow. Needs git, cmake and a C compiler. |
-| `npm run verify -- full` | The same with about 41 million inputs. Takes hours. |
-
-The website is made from `docs/`. To see it, run `npm install` and `npm run dev` in `website/`.
-
-Start reading at `src/converter/convert.ts`, which has the steps of a conversion.
-
-| Folder | What it does |
-| --- | --- |
-| `src/converter/` | Converts, and reports what is different |
-| `src/validator/` | Finds out if a result is right |
-| `src/gfm/`, `src/wiki/`, `src/adf/` | Read and write the three formats |
-| `verify/` | The slow checks |
+- [Getting started](docs/getting-started.md): install marklingo, convert, and send the result to Jira.
+- [Compatibility](docs/compatibility/index.md): what works, feature by feature.
+- [Contributing](CONTRIBUTING.md): how to test a change.
 
 ## License
 
-[Apache-2.0](LICENSE)
-
-marklingo is not affiliated with Atlassian. Jira is a trademark of Atlassian.
+[Apache-2.0](LICENSE). marklingo is not affiliated with Atlassian. Jira is a trademark of Atlassian.

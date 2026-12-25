@@ -7,6 +7,7 @@ import { convertBack } from "../src/converter/back.ts";
 import { treeOf } from "../src/gfm/from-adf.ts";
 import { markdownToAdf } from "../src/index.ts";
 import { isReadAs, meansTheSame } from "../src/validator/back.ts";
+import { inOneLine } from "../verify/back.ts";
 import { DOCUMENTS } from "../verify/domains.ts";
 import { edits } from "../verify/edits.ts";
 import { identical, notesOfAdf } from "../verify/second.ts";
@@ -25,11 +26,19 @@ describe("a mistake in what we write", () => {
     });
   });
 
-  it("is noticed if a word is lost, also next to something that is reported", () => {
+  it("is noticed if a word is lost, also next to something that is reported, and only that block is plain text", () => {
     const withoutWord = mistaken(node => (node.text ? { ...node, text: node.text.replace("now", "") } : node));
-    const adf = document("Restart now");
+    const adf = document("Restart now\n\n**b**");
     adf.content[0].content!.push({ type: "mention", attrs: { id: "1", text: "@Ann" } });
-    assert.deepEqual(convertBack(adf, withoutWord), { markdown: "Restart now\\@Ann", warnings: [{ kind: "unsupported", source: "Restart now@Ann", reason: "This library would change some of this text" }] });
+    assert.deepEqual(convertBack(adf, withoutWord), { markdown: "Restart now\\@Ann\n\n**b**", warnings: [{ kind: "unsupported", source: "Restart now@Ann", reason: "This library would change this paragraph" }] });
+  });
+
+  it("is noticed if a done task is written as an open one", () => {
+    const task = (state: string): AdfNode => ({ type: "taskList", attrs: { localId: "1" }, content: [{ type: "taskItem", attrs: { localId: "2", state }, content: [{ type: "text", text: "a" }] }] });
+    for (const [is, other] of [["DONE", "TODO"], ["TODO", "DONE"]]) {
+      assert.equal(meansTheSame(task(is), treeOf(task(is)).tree, []), true);
+      assert.equal(meansTheSame(task(is), treeOf(task(other)).tree, []), false);
+    }
   });
 
   it("is noticed if a sign is not escaped", () => {
@@ -39,12 +48,13 @@ describe("a mistake in what we write", () => {
   });
 });
 
-/** Attributes that ADF does not have there, and the look of a line break or of a cell without text. In code, a line ending is a space. */
-const NOTHING_TO_SEE = /^(?!heading\.level|orderedList\.order|codeBlock\.language|media\.(url|alt))\w+\.\w+ (added|made)| on hardBreak$|^tableCell made tableHeader$|^"\\n" added in text$/;
+/** Attributes that ADF does not have there, what Jira passes over in or on the wrong node, marks for programs, and the look of a line break or of a cell without text. In code, a line ending is a space. */
+const NOTHING_TO_SEE = /^(?!heading\.level|orderedList\.order|codeBlock\.language|media\.(url|alt))\w+\.\w+ (added|made)|^(fragment|dataConsumer) added on | on hardBreak$|^tableCell made tableHeader$|^"\\n" added in text$|^\w+ put into text$|^text (added to |made hardBreak$)/;
 
 describe("a block that is changed in any single place", () => {
   /** Whether there is nothing to see that differs. This is said by other code than the library's. */
-  const looksTheSame = (one: AdfNode[], other: AdfNode[]) => {
+  const looksTheSame = (...both: [AdfNode[], AdfNode[]]) => {
+    const [one, other] = both.map(nodes => change(nodes, node => (/^table(Cell|Header)$/.test(node.type) && node.content ? { ...node, content: inOneLine(node.content) } : node)));
     try {
       return identical(notesOfAdf(one, true), notesOfAdf(other, true));
     } catch {

@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 434" width="480" height="434" role="img" aria-label="How the second program finds a mistake in the first program">
+  <style>
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; fill: #0f1b30 }
+    .label { font-size: 13px; font-weight: 600; fill: #55627b }
+    .big { font-size: 21px }
+    .bold { font-weight: 700 }
+    .way { fill: #55627b }
+    .page { fill: #ffffff; stroke: #d7deea }
+    .typed { fill: #eef3fb; stroke: #c3d0e6 }
+    .wrong { fill: #fdeeee; stroke: #e5a3a3 }
+    .right { fill: #eaf7ef; stroke: #8fcba6 }
+    .red { fill: #b3261e }
+    .green { fill: #17703c }
+    .line { fill: none; stroke: #8492ab; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
+    .sign { fill: none; stroke: #ffffff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round }
+    @media (prefers-color-scheme: dark) {
+      text { fill: #e7edf8 }
+      .label, .way { fill: #9fadc6 }
+      .page { fill: #0f1829; stroke: #2a3953 }
+      .typed { fill: #1a2740; stroke: #34486b }
+      .wrong { fill: #3a1b20; stroke: #8a3f45 }
+      .right { fill: #14301f; stroke: #2f7a4d }
+      .red { fill: #ff9d96 }
+      .green { fill: #7fdca3 }
+      circle.red { fill: #c0453d }
+      circle.green { fill: #2b8a52 }
+    }
+  </style>
+  <rect class="page" x=".5" y=".5" width="479" height="433" rx="10"/>
+
+  <rect class="typed" x="20" y="20" width="440" height="112" rx="8"/>
+  <text class="bold" x="38" y="46">First program (imagine: its list has no bold)</text>
+  <text class="label" x="38" y="76">Your text</text>
+  <text x="38" y="98">Paragraph:</text>
+  <text x="38" y="117" id="list-text">wait</text>
+  <text class="label" x="168" y="76">Result</text>
+  <text x="168" y="98">Paragraph:</text>
+  <text x="168" y="117" id="list-result">wait</text>
+  <text class="label" x="298" y="76">Answer</text>
+  <text class="bold" x="298" y="98" id="first-answer">No difference</text>
+
+  <rect class="typed" x="20" y="148" width="440" height="152" rx="8"/>
+  <text class="bold" x="38" y="174">Second program: one line for each character</text>
+  <text class="label" x="38" y="204">Your text</text>
+  <text x="38" y="226">w <tspan class="bold">bold</tspan></text>
+  <text x="38" y="246">a <tspan class="bold">bold</tspan></text>
+  <text x="38" y="266">i <tspan class="bold">bold</tspan></text>
+  <text x="38" y="286">t <tspan class="bold">bold</tspan></text>
+  <text class="label" x="168" y="204">Result</text>
+  <text x="168" y="226">w</text>
+  <text x="168" y="246">a</text>
+  <text x="168" y="266">i</text>
+  <text x="168" y="286">t</text>
+  <text class="label" x="298" y="204">Answer</text>
+  <text class="bold" x="298" y="226" id="second-answer">Different</text>
+
+  <path class="line" d="M48 309v24m-6-6 6 6 6-6"/>
+  <text class="way" x="68" y="326">We compare the two answers</text>
+
+  <rect class="wrong" x="20" y="342" width="440" height="72" rx="8"/>
+  <circle class="red" cx="48" cy="367" r="10"/>
+  <path class="sign" d="m44.500 363.500 7 7m0-7-7 7"/>
+  <text class="red bold" x="68" y="372">“No difference” and “Different” do not agree</text>
+  <text x="68" y="396">One program has a mistake. There is no release.</text>
+</svg>

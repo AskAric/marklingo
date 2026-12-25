@@ -14,8 +14,6 @@ import { ofAdf, ofMarkdown, same } from "./meaning.ts";
 import type { Meaning, Tolerated } from "./meaning.ts";
 
 const NOTHING: Tolerated = new Set();
-/** Jira has a sign where GFM has a checkbox. */
-const CHECKBOX: Tolerated = new Set(["checkbox"]);
 
 /** Whether the tree of a block means what Jira shows. Only what there is a warning of may differ. */
 export function meansTheSame(block: AdfNode, tree: RootContent[], warnings: Warning[]): boolean {
@@ -23,7 +21,7 @@ export function meansTheSame(block: AdfNode, tree: RootContent[], warnings: Warn
   if (!warnings.every(isMadeLink)) return true;
   // An address that is only text in Jira is a link in Markdown.
   const hasLinks = warnings.length === 0;
-  return holds(() => same(ofAdf(blocks([block], hasLinks)), meaningOf({ type: "root", children: tree }, hasLinks), CHECKBOX));
+  return holds(() => same(ofAdf(blocks([block], hasLinks)), meaningOf({ type: "root", children: tree }, hasLinks), NOTHING));
 }
 
 /** Whether the Markdown is read as the tree it was written from, and has all of the text that is in Jira. */
@@ -64,18 +62,19 @@ function simple(node: AdfNode, hasLinks: boolean): AdfNode[] {
   switch (type) {
     case "text":
       // A line ending that is no node of its own is a space, also in code.
-      return [{ type, text: text!.replace(/[ \t]*[\r\n]+[ \t]*/g, " "), marks }];
+      return [{ type, text: (text ?? "").replace(/(?<![ \t])[ \t]*\n[ \t\n]*/g, " "), marks }];
     case "codeBlock":
       return [{ type, attrs: { language: attrs.language }, content: content.map(({ type, text }) => ({ type, text })) }];
     case "emoji":
-      return [{ type: "text", text: ICONS[String(attrs.shortName)] ?? String(attrs.text), marks }];
+      return [{ type: "text", text: Object.hasOwn(ICONS, String(attrs.shortName)) ? ICONS[String(attrs.shortName)] : String(attrs.text), marks }];
     case "media": {
       const href = node.marks?.find(mark => mark.type === "link")?.attrs?.href;
       return [{ type: "mediaSingle", content: [{ type, attrs: { type: "external", url: attrs.url, alt: described(attrs.alt, href) } }] }];
     }
     case "mediaSingle":
     case "mediaGroup":
-      return content.flatMap(child => simple(child, hasLinks));
+      // A link on it is one on the image in it.
+      return content.flatMap(child => simple(child.type === "media" ? { ...child, marks: [...(child.marks ?? []), ...(node.marks ?? [])] } : child, hasLinks));
     case "taskList":
       return [{ type: "bulletList", content: tasks(content, hasLinks) }];
     case "table":
@@ -93,9 +92,13 @@ function simple(node: AdfNode, hasLinks: boolean): AdfNode[] {
 const blocks = (nodes: AdfNode[], hasLinks: boolean): AdfNode[] => nodes.flatMap(node => simple(node, hasLinks)).map(node => (isInLine(node) ? { type: "paragraph", content: [node] } : node));
 const isInLine = ({ type }: AdfNode) => type === "text" || type === "hardBreak";
 
-/** Nobody sees whether a cell without text is one of the header. */
+/** Nobody sees whether a cell without text is one of the header. A cell is one line of Markdown, where line breaks after an image only end its line. */
 function cellOf({ type, content = [] }: AdfNode, isFirst: boolean, hasLinks: boolean): AdfNode {
-  const inside = blocks(content, hasLinks);
+  const inside = blocks(content, hasLinks).map((node, i, all) => {
+    if (node.type !== "paragraph" || all[i - 1]?.type !== "mediaSingle") return node;
+    const start = node.content!.findIndex(child => !isBlank(child));
+    return { ...node, content: start < 0 ? [] : node.content!.slice(start) };
+  });
   const isEmpty = inside.every(({ type, content = [] }) => type === "paragraph" && content.every(isBlank));
   return { type: isEmpty ? (isFirst ? "tableHeader" : "tableCell") : type, content: inside };
 }
@@ -115,16 +118,14 @@ function joinedCode(nodes: AdfNode[]): AdfNode[] {
 function tasks(nodes: AdfNode[], hasLinks: boolean): AdfNode[] {
   const items: AdfNode[] = [];
   for (const node of nodes) {
-    const content = (node.content ?? []).flatMap(child => simple(child, hasLinks));
     if (node.type === "taskList") {
       const list = simple(node, hasLinks);
       if (items.length > 0) items.at(-1)!.content!.push(...list);
       else items.push({ type: "listItem", content: list });
       continue;
     }
-    const sign: AdfNode = { type: "text", text: node.attrs?.state === "DONE" ? "☑ " : "☐ " };
-    const [first, ...others] = content;
-    items.push({ type: "listItem", content: first?.type === "paragraph" ? [{ ...first, content: [sign, ...first.content!] }, ...others] : [{ type: "paragraph", content: [sign, ...content] }] });
+    const content = (node.content ?? []).flatMap(child => simple(child, hasLinks));
+    items.push({ type: "listItem", attrs: { isDone: node.attrs?.state === "DONE" }, content: content[0]?.type === "paragraph" ? content : [{ type: "paragraph", content }] });
   }
   return items;
 }

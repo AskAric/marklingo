@@ -5,7 +5,6 @@ import { trim } from "../util/spaces.ts";
 /** What can be seen to differ, and is still the closest form there is. */
 export const TOLERANCES = [
   "alignment", // Columns of a table are on the left, not in the middle or on the right.
-  "checkbox", // The checkbox of a task is the sign ☑ or ☐ before the text.
   "imageLine", // An image that shares its line with something has a line of its own.
   "description", // The description of an image has lost some signs, or is not there.
   "title", // A link or image has lost its title.
@@ -85,7 +84,8 @@ function outdent(code: string): string {
   return lines.slice(lines.indexOf(filled[0])).map(line => line.slice(shared)).join("\n");
 }
 
-export const listItem = (blocks: Meaning[], checkbox: "checkbox" | "none"): Meaning => ["item", { unless: "checkbox", value: checkbox }, ...lines(blocks)];
+/** `isDone` is for a task. */
+export const listItem = (blocks: Meaning[], isDone?: boolean | null): Meaning => ["item", isDone == null ? "" : isDone ? "done" : "open", ...lines(blocks)];
 
 /** The content of an item or cell, whose paragraphs are one text. */
 function lines(blocks: Meaning[]): Meaning[] {
@@ -110,7 +110,7 @@ function unbold(block: Meaning): Meaning {
 export function table(rows: Meaning[][], align: (string | null)[]): Meaning {
   const width = rows.reduce((most, row) => Math.max(most, row.length), 0);
   const sides = Array.from({ length: width }, (_, i) => align[i] ?? "left").join();
-  return ["table", { unless: "alignment", value: sides }, ...rows.map(row => [...row, ...Array.from({ length: width - row.length }, (): Meaning => [row[0][0]])])];
+  return ["table", { unless: "alignment", value: sides }, ...rows.map(row => [...row, ...Array.from({ length: width - row.length }, (): Meaning => [row[0]?.[0] ?? "cell"])])];
 }
 
 /** What has no meaning here never means the same as anything. */

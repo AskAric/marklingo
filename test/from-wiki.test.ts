@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import * as fc from "fast-check";
-import { adfToMarkdown, markdownToWiki, wikiToMarkdown } from "../src/index.ts";
-import type { WarningKind } from "../src/index.ts";
+import { check } from "../src/adf/schema.ts";
+import { adfToMarkdown, markdownToAdf, markdownToWiki, wikiToAdf, wikiToMarkdown } from "../src/index.ts";
+import type { AdfDocument, AdfNode, WarningKind } from "../src/index.ts";
 import { seenInJira, seenInMarkdown } from "./jira.ts";
 import type { Seen } from "./jira.ts";
 
@@ -20,8 +21,7 @@ describe("comments as Jira stores them", () => {
   reads("line breaks", "a\r\nb\r\n\r\nc", "a\\\nb\n\nc");
   reads("headings and rules", "h2. a\n\n----\n\nb", "## a\n\n---\n\nb");
   reads("lists", "# a\n#* b\n#* c\n# d", "1. a\n   - b\n   - c\n2. d");
-  reads("tasks written by this library", "* ☑ a\n* ☐ b", "- [x] a\n- [ ] b");
-  reads("a checkbox alone", "* ☑ ", "- ☑");
+  reads("signs that look like a checkbox", "* ☑ a\n* \\[x] b", "- ☑ a\n- \\[x] b");
   reads("quote", "{quote}a\n\nb{quote}", "> a\n>\n> b");
   reads("code", "{code:sql}\nSELECT '*';\n{code}", "```sql\nSELECT '*';\n```");
   reads("links", "[a|https://e.com/x] https://e.com/y", "[a](https://e.com/x) <https://e.com/y>");
@@ -41,6 +41,56 @@ describe("comments as Jira stores them", () => {
   reads("one character between a line break and an emoji", "a\nb{*}🚩{*}", "a\\\n&#x62;**🚩**");
   reads("a relative address", "[a|/browse/X-1]", "a", "unsupported");
   reads("an unsafe address", "[a|javascript:x]", "\\[a|javascript:x]");
+});
+
+describe("wiki markup in ADF", () => {
+  const gives = (name: string, wiki: string, ...content: AdfNode[]) => it(name, () => assert.deepEqual(wikiToAdf(wiki), { adf: { type: "doc", version: 1, content }, warnings: [] }));
+  const p = (...content: AdfNode[]) => ({ type: "paragraph", content });
+  gives("a person, without what only wiki markup has before the id", "[~accountid:x1] [~bob]", p({ type: "mention", attrs: { id: "x1" } }, { type: "text", text: " " }, { type: "mention", attrs: { id: "bob" } }));
+  gives("a link without an address", "[a|]", p({ type: "text", text: "a", marks: [{ type: "link", attrs: { href: "" } }] }));
+  gives("an attachment, with the empty name that ADF asks for", "[^a.log]", { type: "mediaGroup", content: [{ type: "media", attrs: { type: "file", id: "a.log", collection: "" } }] });
+
+  // Atlassian's parser lets all of them pass.
+  for (const wiki of ["[a|javascript:x//\u2028https://e.com]", "[a|javascript:x|smart-link]", "[a|java\tscript:x|smart-card]", '{adf}{"type":"taskList","attrs":{"localId":""},"content":[]}{adf}']) {
+    it(`is text where it is not valid or not safe: ${JSON.stringify(wiki)}`, () => {
+      const { adf, warnings } = wikiToAdf(`*b*\n${wiki}`);
+      check(adf);
+      assert.deepEqual(adf.content, [p({ type: "text", text: "*b*" }, { type: "hardBreak" }, { type: "text", text: wiki })]);
+      assert.deepEqual(warnings.map(({ kind, source }) => [kind, source]), [["unsupported", `*b*\n${wiki}`]]);
+    });
+  }
+});
+
+describe("callers without types", () => {
+  const p = { type: "paragraph", content: [{ type: "text", text: "a" }] };
+  const document = (...content: unknown[]) => ({ type: "doc", version: 1, content }) as AdfDocument;
+  const around: AdfNode = { type: "blockquote", content: [] };
+  around.content!.push(p, around);
+
+  for (const adf of [undefined, null, 5, "a", JSON.stringify(document(p)), [p], {}, p, { type: "doc", version: 1, content: "a" }]) {
+    it(`no document: ${JSON.stringify(adf)}`, () => assert.throws(() => adfToMarkdown(adf as AdfDocument), { name: "TypeError", message: /^The ADF has to be a document / }));
+  }
+  for (const node of [null, "a", {}, { type: 5 }, { type: "text" }, { type: "text", text: 5 }, { ...p, attrs: "a" }, { ...p, content: "a" }, { ...p, marks: {} }, { type: "text", text: "a", marks: ["strong"] }]) {
+    it(`no node: ${JSON.stringify(node)}`, () => assert.throws(() => adfToMarkdown(document({ type: "blockquote", content: [p, node] })), { name: "TypeError", message: `This is no node of ADF: ${JSON.stringify(node)}` }));
+  }
+  it("a node around itself", () => assert.throws(() => adfToMarkdown(document(around)), { name: "TypeError", message: /"blockquote" that is around itself/ }));
+  it("one node in two places", () => assert.deepEqual(adfToMarkdown(document(p, p)), { markdown: "a\n\na", warnings: [] }));
+  it("does not change what it gets", () => {
+    const { adf } = markdownToAdf("# a\n\n- **b**\n  c\n\n> d\n\n| e |\n| - |\n| `f` |\n\n```\ng\r\nh\n```");
+    const frozen = JSON.parse(JSON.stringify(adf), (_, value) => Object.freeze(value)) as AdfDocument;
+    assert.deepEqual(adfToMarkdown(frozen), adfToMarkdown(adf));
+  });
+});
+
+it("changing a result changes nothing else", () => {
+  const markdown = "a\nb\nc **d** H<sub>2</sub>";
+  const { adf } = markdownToAdf(markdown);
+  const before = structuredClone(adf);
+  const [, line, , , , bold, , low] = adf.content[0].content!;
+  line.type = bold.marks![0].type = "x";
+  low.marks![0].attrs!.type = "x";
+  assert.deepEqual(adf.content[0].content![3], { type: "hardBreak" });
+  assert.deepEqual(markdownToAdf(markdown).adf, before);
 });
 
 it("bold next to Chinese text shows in any GFM renderer", () => {

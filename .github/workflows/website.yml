@@ -4,7 +4,7 @@ name: Website
 on:
   push:
     branches: [main]
-    paths: [docs/**, website/**, .github/workflows/website.yml]
+    paths: [docs/**, src/**, package-lock.json, website/**, .github/workflows/website.yml]
   workflow_dispatch:
 
 permissions:
@@ -32,12 +32,18 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: website/package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            website/package-lock.json
       - id: pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      # The page to try the library is made from src/.
+      - run: npm ci --omit=dev
+        working-directory: .
       - run: npm ci
       - run: npm run build
         env:
+          SITE_ORIGIN: ${{ steps.pages.outputs.origin }}
           SITE_BASE: ${{ steps.pages.outputs.base_path }}
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:

@@ -58,8 +58,8 @@ function block(child: RootContent, newline: Newline): AdfNode[] {
 
 function list({ ordered, start, children }: List, newline: Newline): AdfNode {
   const items = children.map(item => {
+    if (item.checked != null) throw new Error("No node for a task");
     const content = blocks(item.children, newline);
-    if (item.checked != null) return node("listItem", withLabel(item.checked ? "☑ " : "☐ ", content));
     return node("listItem", content.length > 0 && !content[0].type.endsWith("List") ? content : [paragraph([]), ...content]);
   });
   return node(ordered ? "orderedList" : "bulletList", items, ordered && start !== 1 && start != null ? { order: start } : undefined);
@@ -146,12 +146,4 @@ function withMark(marks: AdfMark[], mark: AdfMark): AdfMark[] {
 
 function filled(node: AdfNode): AdfNode[] {
   return node.content!.length > 0 ? [node] : [];
-}
-
-function withLabel(label: string, content: AdfNode[]): AdfNode[] {
-  const [head, ...rest] = content;
-  if (head?.type !== "paragraph") return [paragraph([text(label)]), ...content];
-  const line = head.content!;
-  const first = line.find(({ text = "" }) => !isBlank(text));
-  return [paragraph(merge([text(label), ...(first ? line.slice(line.indexOf(first)) : [])])), ...rest];
 }

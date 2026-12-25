@@ -105,7 +105,6 @@ describe("what ADF holds in another form", () => {
   approximates("bold code", "**`a`**", [p(t("a", code))], [1, "`a`", "codeFormat"]);
   approximates("bold code in a link", "**[`a` b](https://e.com/)**", [p(t("a", link, code), t(" b", link, { type: "strong" }))], [1, "`a`", "codeFormat"]);
   approximates("an image in a line", "a\n![x](https://e.com/i) b", [p(t("a")), image({ alt: "x" }), p(t("b"))], [1, "a\n![x](https://e.com/i) b", "imageLine"]);
-  approximates("a checkbox", "- [x] a", [list([p(t("☑ a"))])], [1, "- [x] a", "checkbox"]);
   approximates("columns that are not on the left", "| a |\n| -: |", [{ type: "table", content: [{ type: "tableRow", content: [{ type: "tableHeader", content: [p(t("a"))] }] }] }], [1, "| a |\n| -: |", "alignment"]);
 });
 

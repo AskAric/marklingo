@@ -21,7 +21,7 @@ export const WIKI: Target<string> = {
 export const ADF: Target<AdfDocument> = {
   joinsLists: false,
   // ADF can hold all the others, so losing one of them would be a mistake.
-  tolerated: new Set(["alignment", "checkbox", "imageLine", "title", "codeFormat"]),
+  tolerated: new Set(["alignment", "imageLine", "title", "codeFormat"]),
   write: (root, newline) => document(withPlainCode(toAdf(root, newline))),
   read: adf => {
     check(adf);

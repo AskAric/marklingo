@@ -1,6 +1,6 @@
 # marklingo
 
-> A TypeScript library that converts GitHub Flavored Markdown (GFM) for Jira: to wiki markup (REST API v2) or ADF (REST API v3), and back. What Jira cannot show stays as its Markdown, as plain text in the same place, and is reported in `warnings` as `unsupported`. What is converted but looks different is reported there as `approximated`. Each entry has a kind, a line, a source and a reason.
+> A TypeScript library that converts GitHub Flavored Markdown (GFM) for Jira: to wiki markup (REST v2) or ADF (REST v3), and back. What Jira cannot show stays as its Markdown, as plain text in the same place, and is reported in `warnings` as `unsupported`. What is converted but looks different is reported there as `approximated`. Each entry has a kind, a line, a source and a reason.
 
 This file has two parts: one for writing Markdown that will be shown in Jira, and one for writing code with the library. All pages in one file: [llms-full.txt](llms-full.txt).
 
@@ -13,21 +13,20 @@ Avoid these. They are not converted, and the reader sees the Markdown:
 - A heading, quote, table or rule inside a quote or a list. Put it before or after.
 - A link without a full address, as in `[text](/page)` or `[text](#heading)`. Write `https://…` in full. `mailto:`, `ftp:`, `tel:` and `ssh:` work too.
 - An image inside a heading or a link. Put it on a line of its own.
+- Task lists, as in `- [x] Stop the job`. The whole list stays Markdown, with its bold text and links. Write an ordinary list.
 - Footnotes. Put the note where it belongs in the text.
 - HTML, apart from `<br>` and pairs of b, i, s, u, sub, sup and code.
 - Placeholders such as `<host>` in ordinary text. Put them in code: `` `<host>` ``.
 
-Avoid these as well if the text goes through REST API v2:
+Avoid these as well if the text goes through REST v2:
 
 - A numbered list that does not start at 1.
 - A paragraph after a nested list, in the same list item.
 - A code block whose first line is indented more than another line.
 - A list more than 20 levels deep.
-- A link with more than 50 brackets or vertical bars in its text.
 
 These are shown, but not in every detail:
 
-- Task lists: a task is a list item with ☐ or ☑. Nobody can tick it.
 - Column alignment in tables: all columns are aligned to the left.
 - Code blocks in a language that Jira does not know, such as mermaid: they have no colours, and nothing is drawn.
 - An image next to text: it gets a line of its own.
@@ -77,7 +76,7 @@ h1. Done
 From `"marklingo"`:
 
 ```d.ts
-/** Reads Jira wiki markup with Atlassian's own parser, so it means what Jira shows. */
+/** Converts Jira wiki markup to ADF with Atlassian's official library, so it means what Jira shows. If that cannot read it, all of it comes as text, and `warnings` says so. */
 export declare function wikiToAdf(wiki: string): {
     adf: AdfDocument;
     warnings: Warning[];
@@ -97,7 +96,7 @@ export declare function markdownToAdf(markdown: string, { newline }?: MarkdownOp
     adf: AdfDocument;
     warnings: Difference[];
 };
-/** Converts ADF, such as a comment read through REST v3, to GitHub Flavored Markdown, and checks the result by reading it back. `warnings` has what Markdown cannot show; the text is kept. */
+/** Converts ADF, such as a comment read through REST v3, to GitHub Flavored Markdown, and checks the result by reading it back. `warnings` has what Markdown cannot show; the text is kept. Throws a `TypeError` if it gets anything but an ADF document. */
 export declare function adfToMarkdown(adf: AdfDocument): {
     markdown: string;
     warnings: Warning[];
@@ -154,6 +153,7 @@ Every function throws a `TypeError` if its Markdown or wiki markup is not a stri
 
 - [Getting started](getting-started.html): install, convert, and what to do with the result. The library never connects to Jira. In the repository it is docs/getting-started.md.
 - [Correctness](correctness.html): why an empty list of warnings can be relied on. In the repository it is docs/correctness.md.
+- [Compatibility](compatibility/index.html): what works in both directions. In the repository it is docs/compatibility/index.md.
 - [Compatibility: Markdown to Jira](compatibility/markdown-to-jira.html): what Jira shows for each feature of Markdown. In the repository it is docs/compatibility/markdown-to-jira.md.
 - [Compatibility: Jira to Markdown](compatibility/jira-to-markdown.html): what Markdown cannot hold of a Jira comment. In the repository it is docs/compatibility/jira-to-markdown.md.
-- [Scope and limits](scope-and-limits.html): what is supported, what is not checked, and what nobody has tried yet. In the repository it is docs/scope-and-limits.md.
+- [Scope and limits](scope-and-limits.html): what is supported, and what is not checked. In the repository it is docs/scope-and-limits.md.

@@ -1,0 +1,177 @@
+/* The page is a tool: one bench over the whole width, with the texts above and what they look like below. */
+.rp-doc:has(> .mk-try) { max-width: 78rem; margin-inline: auto; }
+.rp-doc:has(> .mk-try) > h1 { margin: 0; font-size: 2.25rem; }
+.rp-doc:has(> .mk-try) > h1 + p { max-width: none; margin: .6rem 0 0; font-size: 1.0625rem; }
+
+.mk-try { --mk-bad: #b3261e; --mk-near: #8a5a00; --mk-bad-soft: #fdeceb; --mk-near-soft: #fdf3dc; --mk-good: #1b7a4b; margin-top: 1.75rem; }
+.rp-dark .mk-try { --mk-bad: #ff9d94; --mk-near: #f0c069; --mk-bad-soft: #42201f; --mk-near-soft: #3a2d12; --mk-good: #6fd6a2; }
+.mk-try :is(p, h2, ul, li, pre):not(.mk-page *) { margin: 0; }
+.mk-try button { background: none; cursor: pointer; }
+.mk-try :is(button, a):focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 2px; }
+
+.mk-examples { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; font-size: .9rem; }
+.mk-examples span { margin-inline-end: .4rem; color: var(--mk-quiet); }
+.mk-try .mk-examples button { padding: .3rem .8rem; border-radius: 2rem; background: var(--mk-soft); color: var(--mk-ink); transition: background .15s; }
+.mk-try .mk-examples button:hover { background: var(--mk-line); }
+.mk-try .mk-examples button[aria-pressed=true] { background: var(--mk-blue); color: var(--rp-c-bg); }
+
+.mk-bench { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 1rem; overflow: hidden; border: 1px solid var(--mk-line); border-radius: 14px; background: var(--rp-c-bg); box-shadow: 0 1px 2px rgb(15 27 48 / .05), 0 18px 40px -18px rgb(15 27 48 / .22); }
+.rp-dark .mk-bench { box-shadow: 0 18px 40px -18px #000; }
+.mk-bench > section { position: relative; display: flex; flex-direction: column; min-width: 0; }
+.mk-bench > section:nth-of-type(even) { border-inline-start: 1px solid var(--mk-line); }
+
+.mk-bench header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; height: 3.5rem; padding-inline: 1.5rem; border-bottom: 1px solid var(--mk-line); }
+/* Room for the button between the two. */
+.mk-bench > section:nth-of-type(1) header { padding-inline-end: 2.4rem; }
+.mk-bench > section:nth-of-type(2) header { padding-inline-start: 2.4rem; }
+.mk-bench header > button { padding: .3rem .1rem; color: var(--mk-quiet); font-size: .9rem; }
+.mk-bench header > button:hover:enabled { color: var(--mk-blue); }
+.mk-bench header > button:disabled { opacity: .45; cursor: default; }
+.mk-try .mk-swap { position: absolute; z-index: 1; top: 1.75rem; left: 0; display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border: 1px solid var(--mk-line); border-radius: 50%; background: var(--rp-c-bg); color: var(--mk-blue); translate: -50% -50%; transition: background .15s, color .15s; }
+.mk-try .mk-swap:hover { background: var(--mk-blue); color: var(--rp-c-bg); }
+
+.mk-formats { display: flex; align-items: center; min-width: 0; margin: 0; padding: 0; border: 0; }
+.mk-formats legend { float: left; margin-inline-end: .75rem; padding: 0; font-weight: 700; }
+.mk-formats label { position: relative; cursor: pointer; }
+.mk-formats input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.mk-formats span { display: block; padding: .3rem .65rem; border-radius: var(--rp-radius); color: var(--mk-quiet); font-size: .9rem; white-space: nowrap; }
+.mk-formats small { font-size: .8125rem; opacity: .75; }
+.mk-formats :checked + span { background: var(--mk-soft); color: var(--mk-blue); font-weight: 600; }
+.mk-formats :focus-visible + span { outline: 2px solid var(--mk-blue); }
+
+/* The field lies on the same text, which makes it as high as it has to be. */
+.mk-field { display: grid; flex: 1; min-height: 17rem; max-height: 30rem; overflow: auto; }
+.mk-field > * { grid-area: 1 / 1; min-width: 0; margin: 0; padding: 1.1rem 0; border: 0; font: .875rem/1.7 var(--rp-font-family-mono); tab-size: 4; white-space: pre-wrap; overflow-wrap: break-word; }
+.mk-field textarea { display: block; width: 100%; height: 100%; padding-inline: 1.5rem; overflow: hidden; background: none; color: var(--mk-ink); resize: none; }
+.mk-field textarea:focus { outline: 0; }
+.mk-field:has(:focus-visible) { box-shadow: inset 0 0 0 2px var(--mk-blue); }
+.mk-behind { color: transparent; }
+.mk-behind > div { padding-inline: 1.5rem; }
+.mk-behind .mk-unsupported { background: var(--mk-bad-soft); box-shadow: inset 3px 0 var(--mk-bad); }
+.mk-behind .mk-approximated { background: var(--mk-near-soft); box-shadow: inset 3px 0 var(--mk-near); }
+
+/* A comment lies on the ground of the bench. */
+.mk-comment { padding: 1.25rem 1.5rem 1.5rem; border-top: 1px solid var(--mk-line); background: var(--mk-soft); }
+.mk-try .mk-comment > h2 { margin: 0 0 .75rem; color: var(--mk-quiet); font-size: .9rem; font-weight: 500; letter-spacing: 0; }
+.mk-comment article { flex: 1; overflow: hidden; border-radius: 10px; background: var(--rp-c-bg); box-shadow: 0 1px 3px rgb(15 27 48 / .14); }
+.mk-author { display: flex; align-items: center; gap: .4rem; color: var(--mk-quiet); font: .8125rem/1.5 system-ui, sans-serif; }
+.mk-author b { color: var(--mk-ink); font-weight: 600; }
+.mk-author i { display: grid; place-items: center; width: 1.5rem; height: 1.5rem; margin-inline-end: .2rem; border-radius: 50%; background: var(--mk-blue); color: var(--rp-c-bg); font-size: .75rem; font-style: normal; font-weight: 700; }
+.mk-on-github .mk-author { padding: .55rem 1.1rem; border-bottom: 1px solid var(--mk-line); }
+.mk-on-github .mk-page { padding: 1.1rem; }
+.mk-on-jira .mk-author { padding: .9rem 1.1rem 0; }
+.mk-on-jira .mk-page { padding: .5rem 1.1rem 1.1rem 3.2rem; }
+
+.mk-bench > .mk-differences { grid-column: 1 / -1; gap: .9rem; padding: 1.25rem 1.5rem; border-inline-start: 0; border-top: 1px solid var(--mk-line); }
+.mk-try .mk-differences h2 { font-size: 1.05rem; font-weight: 700; letter-spacing: 0; }
+.mk-differences ul { padding: 0; list-style: none; }
+.mk-differences li { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); align-items: baseline; gap: .3rem 1rem; padding: .75rem 0; }
+.mk-differences li + li { border-top: 1px solid var(--mk-line); }
+.mk-differences li:last-child { padding-bottom: 0; }
+.mk-differences li button { margin-inline-start: .75rem; color: var(--mk-blue); font-size: .9rem; }
+.mk-differences li button:hover { text-decoration: underline; }
+.mk-differences pre { grid-column: 2; max-height: 9rem; overflow: auto; color: var(--mk-quiet); font-size: .85rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mk-kind { justify-self: start; padding: .1rem .55rem; border-radius: 2rem; font: .8125rem/1.6 var(--rp-font-family-mono); }
+.mk-kind.mk-unsupported { background: var(--mk-bad-soft); color: var(--mk-bad); }
+.mk-kind.mk-approximated { background: var(--mk-near-soft); color: var(--mk-near); }
+.mk-same::before { content: "✓"; margin-inline-end: .6rem; color: var(--mk-good); font-weight: 700; }
+.mk-error { color: var(--mk-bad); }
+.mk-try p.mk-note { margin-top: 1rem; color: var(--mk-quiet); font-size: .875rem; }
+
+@media (max-width: 760px) {
+  .mk-bench { grid-template-columns: minmax(0, 1fr); }
+  .mk-bench > section:nth-of-type(even) { border-inline-start: 0; }
+  .mk-bench > section:nth-of-type(2) { border-top: 1px solid var(--mk-line); }
+  .mk-try .mk-swap { top: 0; left: 50%; }
+  .mk-bench > section:nth-of-type(-n+2) header, .mk-bench > .mk-comment { padding-inline: 1rem; }
+  .mk-bench > section:nth-of-type(2) header { height: 5rem; padding-top: 1.5rem; }
+  .mk-field { min-height: 11rem; }
+  .mk-field textarea, .mk-behind > div { padding-inline: 1rem; }
+  /* A phone zooms in on smaller letters. */
+  .mk-field > * { font-size: 1rem; line-height: 1.6; }
+  .mk-differences li { grid-template-columns: minmax(0, 1fr); }
+  .mk-differences pre { grid-column: 1; }
+}
+@media (prefers-reduced-motion: reduce) { .mk-try button { transition: none; } }
+
+/* What both pictures have. */
+.mk-page { max-height: 36rem; overflow: auto; font: .9375rem/1.5 system-ui, sans-serif; overflow-wrap: break-word; }
+.mk-page > :first-child, .mk-page :is(li, td, th, blockquote, .mk-panel > div, .mk-columns > div, .mk-task > div) > :first-child { margin-top: 0; }
+.mk-page > :last-child, .mk-page :is(li, td, th, blockquote, .mk-panel > div, .mk-columns > div, .mk-task > div) > :last-child { margin-bottom: 0; }
+.mk-page :where(p, ul, ol, pre, blockquote, table, details, figure, .mk-panel, .mk-table) { margin: 0 0 1rem; }
+
+.mk-page :is(h1, h2, h3, h4, h5, h6) { margin: 1.5rem 0 1rem; font-weight: 600; line-height: 1.25; letter-spacing: 0; }
+.mk-page :is(ul, ol) { padding-inline-start: 2em; }
+.mk-page ul { list-style: disc; }
+.mk-page ul ul { list-style: circle; }
+.mk-page ul ul ul { list-style: square; }
+.mk-page ol { list-style: decimal; }
+.mk-page ol ol { list-style: lower-alpha; }
+.mk-page ol ol ol { list-style: lower-roman; }
+.mk-page li :is(ul, ol), .mk-jira li p { margin: 0; }
+.mk-github li:has(> p) + li { margin-top: 1rem; }
+.mk-page a { color: var(--mk-blue); }
+.mk-page a:hover { text-decoration: underline; }
+.mk-page :is(strong, b) { font-weight: 600; }
+.mk-page :is(em, i) { font-style: italic; }
+.mk-page :is(s, del) { text-decoration: line-through; }
+.mk-page u { text-decoration: underline; }
+.mk-page :is(sub, sup) { position: relative; font-size: .75em; line-height: 0; vertical-align: baseline; }
+.mk-page sub { bottom: -.25em; }
+.mk-page sup { top: -.5em; }
+.mk-page img { display: inline; max-width: 100%; }
+.mk-page code { padding: .15em .35em; border-radius: 4px; background: var(--mk-soft); font-size: .875em; }
+.mk-page pre { padding: .85rem 1rem; overflow: auto; border-radius: 6px; background: var(--mk-soft); font-size: .875rem; line-height: 1.5; }
+.mk-page pre code { padding: 0; background: none; font-size: inherit; white-space: pre; }
+.mk-page hr { height: 1px; margin: 1.5rem 0; border: 0; background: var(--mk-line); }
+.mk-page table { display: block; max-width: 100%; overflow: auto; border-collapse: collapse; }
+.mk-page :is(td, th) { padding: .4rem .8rem; border: 1px solid var(--mk-line); vertical-align: top; text-align: start; }
+.mk-page th { font-weight: 600; }
+.mk-page summary { cursor: pointer; }
+.mk-file { padding: .1rem .5rem; border: 1px solid var(--mk-line); border-radius: 4px; color: var(--mk-quiet); font-size: .875em; }
+
+.mk-github :is(h1, h2) { padding-bottom: .3em; border-bottom: 1px solid var(--mk-line); }
+.mk-github h1 { font-size: 2em; }
+.mk-github h2 { font-size: 1.5em; }
+.mk-github h3 { font-size: 1.25em; }
+.mk-github h5 { font-size: .875em; }
+.mk-github h6 { color: var(--mk-quiet); font-size: .85em; }
+.mk-github blockquote { padding: 0 1em; border-inline-start: .25em solid var(--mk-line); color: var(--mk-quiet); }
+.mk-github li:has(> input, > p > input) { list-style: none; }
+.mk-github li input { margin: 0 .2em .2em -1.4em; vertical-align: middle; }
+.mk-github .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.mk-github .footnotes { border-top: 1px solid var(--mk-line); padding-top: 1rem; color: var(--mk-quiet); font-size: .8em; }
+
+.mk-jira { line-height: 1.6; }
+.mk-jira h1 { font-size: 1.7em; }
+.mk-jira h2 { font-size: 1.43em; }
+.mk-jira h3 { font-size: 1.15em; }
+.mk-jira h5 { font-size: .86em; }
+.mk-jira h6 { font-size: .79em; }
+.mk-jira blockquote { padding-inline-start: 1em; border-inline-start: 2px solid var(--mk-line); }
+.mk-jira th { background: var(--mk-soft); }
+.mk-jira :is(td, th) p { margin: 0; }
+.mk-jira figure { text-align: center; }
+.mk-jira figure:is(.mk-align-start, .mk-wrap-left) { text-align: start; }
+.mk-jira figure:is(.mk-align-end, .mk-wrap-right) { text-align: end; }
+.mk-panel { display: flex; gap: .75rem; padding: .75rem 1rem; border-radius: 4px; background: #e9f2ff; }
+.mk-panel > div, .mk-task > div { flex: 1; min-width: 0; }
+.mk-panel-note { background: #f3f0ff; }
+.mk-panel:is(.mk-panel-success, .mk-panel-tip) { background: #dcfff1; }
+.mk-panel-warning { background: #fff7d6; }
+.mk-panel-error { background: #ffeceb; }
+/* What has a light colour behind it has the ink of a light page, on a dark one, too. */
+.rp-dark :is(.mk-panel, .mk-jira [style*="background-color"]) { --mk-ink: #0f1b30; --mk-quiet: #55627b; --mk-line: #d7deea; --mk-soft: #eef3fb; --mk-blue: #1c56c2; color: var(--mk-ink); }
+.mk-columns { display: flex; gap: 1.5rem; margin-bottom: 1rem; }
+.mk-columns > div { min-width: 0; }
+.mk-tasks { margin-bottom: 1rem; }
+.mk-task { display: flex; gap: .6rem; }
+.mk-decision { padding: .5rem .75rem; border-radius: 4px; background: var(--mk-soft); }
+.mk-mention { padding: 0 .3em; border-radius: 1em; background: var(--mk-soft); color: var(--mk-quiet); }
+.mk-date { padding: 0 .3em; border-radius: 4px; background: var(--mk-soft); }
+.mk-status { padding: 0 .35em; border-radius: 3px; background: #dcdfe4; color: #172b4d; font-size: .75em; font-weight: 700; text-transform: uppercase; }
+.mk-status-green { background: #baf3db; }
+.mk-status-blue { background: #cce0ff; }
+.mk-status-red { background: #ffd5d2; }
+.mk-status-yellow { background: #f8e6a0; }
+.mk-status-purple { background: #dfd8fd; }

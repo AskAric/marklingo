@@ -1,8 +1,8 @@
 // Writes Markdown that every GFM renderer reads as it was meant, those that follow a newer CommonMark as well.
 import type { Link, PhrasingContent, Root } from "mdast";
 import { gfmToMarkdown } from "mdast-util-gfm";
-import { toMarkdown } from "mdast-util-to-markdown";
-import type { Join, Options } from "mdast-util-to-markdown";
+import { defaultHandlers, toMarkdown } from "mdast-util-to-markdown";
+import type { Handle, Join, Options, Unsafe } from "mdast-util-to-markdown";
 import { isCode } from "../adf/adf.ts";
 import type { AdfMark, AdfNode } from "../adf/adf.ts";
 
@@ -16,9 +16,12 @@ export const MARKS = ["link", ...Object.keys(WRAPPERS), ...Object.keys(TAGS), "c
 /** In an item, the first row of a table would go on with the quote or list above it. */
 const emptyLineBeforeTable: Join = (_, next) => (next.type === "table" ? 1 : undefined);
 
+/** `<1a@b.co>` is a link. mdast-util-to-markdown only escapes a `<` before a letter. */
+const beforeMail: Unsafe = { character: "<", after: "[^\\s<>@]+@[^\\s<>@]+>", inConstruct: "phrasing" };
+
 /** Writes the Markdown of a tree. */
 export const writeMarkdown = (root: Root): string =>
-  toMarkdown(root, { bullet: "-", rule: "_", handlers, join: [emptyLineBeforeTable], extensions: [gfmToMarkdown()] }).replace(/\n$/, "");
+  toMarkdown(root, { bullet: "-", rule: "_", handlers, join: [emptyLineBeforeTable], unsafe: [beforeMail], extensions: [gfmToMarkdown()] }).replace(/\n$/, "");
 
 /** Turns marks on each piece of text into nested nodes, wrapping the longest runs first. */
 export function nest(nodes: AdfNode[], isInBold = false): PhrasingContent[] {
@@ -98,8 +101,25 @@ function splitEdges(run: AdfNode[]): [string, AdfNode[], string] {
  * mdast does not know the type, hence the casts.
  */
 const asIs = (value: string) => ({ type: "asIs", value }) as unknown as PhrasingContent;
+/** Stands for the `&` of what looks like `&amp;` in an address, as text never has it. */
+const AND = "\ufdd0";
+/** GitHub reads `\&amp;` as `&` in an address and in the language of code. It reads `&amp;amp;` as everybody else does. */
+function withAnd(write: Handle, key: "url" | "lang"): Handle {
+  const marked = (node: Parameters<Handle>[0]) => ({ ...node, [key]: node[key]?.replaceAll(/&(?=#?\w+;)/g, AND) });
+  // It escapes a backslash only before a sign that it knows.
+  const handle: Handle = (node, ...others) => write(marked(node), ...others).replaceAll(`\\${AND}`, "\\\\&amp;").replaceAll(AND, "&amp;");
+  // The first sign, which decides what is escaped before it.
+  const { peek } = write as { peek?: Handle };
+  return Object.assign(handle, peek && { peek: ((node, ...others) => peek(marked(node), ...others)) as Handle });
+}
 const handlers = {
+  link: withAnd(defaultHandlers.link, "url"), image: withAnd(defaultHandlers.image, "url"), code: withAnd(defaultHandlers.code, "lang"),
   asIs: ({ value }: { value: string }) => value,
+  // Its sign has to differ only from a list right above it. An outer list is none, and `* * *` would be a rule.
+  list: (node, parent, state, info) => {
+    if (parent?.children[0] === node) state.bulletLastUsed = undefined;
+    return defaultHandlers.list(node, parent, state, info);
+  },
   // After the "-" or "*" of an item, "---" would be one rule with it.
   thematicBreak: (_node, _parent, { stack }) => (stack.includes("listItem") ? "___" : "---"),
 } as Options["handlers"];

@@ -62,6 +62,15 @@ describe("formatting", () => {
 describe("definitions", () => {
   const NOTHING = { warnings: [] };
   it("does not show one that nothing uses, as in GFM", () => assert.deepEqual(markdownToWiki("[注]: 请**停止**写入\n\n[b]"), { wiki: "\\[b\\]", ...NOTHING }));
+  it("shows one that has a table right below its paragraph, as on GitHub", () => {
+    const table = "| Name |\n| - |";
+    for (const text of ["", "Text\n"]) {
+      const wiki = `\\[docs\\]: https://e.com/\n${text}\n||Name||`;
+      assert.deepEqual(markdownToWiki(`[docs]: https://e.com/\n${text}${table}`), { wiki, ...NOTHING });
+    }
+    // An empty line in between makes it a definition again.
+    assert.deepEqual(markdownToWiki(`[docs]: https://e.com/\n\n${table}`), { wiki: "||Name||", ...NOTHING });
+  });
   it("leaves out one that is used, and comments", () => assert.deepEqual(markdownToWiki("[a]\n\n[a]: https://e.com/\n[//]: # (b)\n[c]: <>"), { wiki: "[a|https://e.com/]", ...NOTHING }));
 });
 
@@ -167,10 +176,28 @@ describe("links", () => {
   reports("an address said elsewhere, with where it is said", "[a][b] c\n\n[b]: d.md", "\\[a\\]\\[b\\] c\n\n\\[b\\]: d.md", [1, "[a][b]", "this link"], [3, "[b]: d.md", "this address"]);
 });
 
+describe("a definition that has to be shown", () => {
+  const link: [number, string, string] = [3, "[a][b]", "this link"];
+  reports("in a list", "- [b]: d.md\n\n[a][b]", "* \\[b\\]: d.md\n\n\n\\[a\\]\\[b\\]", [1, "[b]: d.md", "this address"], link);
+  reports("in a quote in a quote, where it takes the quote along", "> > [b]: d.md\n\n[a][b]", "{quote}\n> \\[b\\]: d.md\n{quote}\n\n\\[a\\]\\[b\\]", [1, "> [b]: d.md", "a quote in a quote"], link);
+  reports("in what is left as Markdown as well", "2. [b]: d.md\n\n[a][b]", "2. \\[b\\]: d.md\n\n\\[a\\]\\[b\\]", [1, "2. [b]: d.md", "a numbered list that starts at 2"], link);
+});
+
+describe("lines after the first one of what is left as Markdown", () => {
+  reports("the markers of a quote after a tab", "- > b\n\t> c", "* > b\n\u00a0\u00a0> c", [1, "> b\n  > c", "a quote in a list"]);
+  reports("a > in code after a tab", "1.\t```\n\t  a\n\t> b\n\t```", "# ```\n\u00a0\u00a0a\n> b\n```", [1, "```\n  a\n> b\n```", "this code block"]);
+  reports("a > in code in a quote", "> ```\n>  a\n>> b\n> ```", "{quote}\n```\n\u00a0a\n> b\n```\n{quote}", [1, "```\n a\n> b\n```", "this code block"]);
+  for (const [name, start, wiki] of [["in", "", "one two <b\n>c"], ["in a quote, with", "> ", "{quote}\none two <b\n>c\n{quote}"]]) {
+    reports(`a > ${name} a line that starts with 4 spaces`, `${start}one two <b\n    >c`, wiki, [1, "<b\n>", "HTML"]);
+  }
+  reports("a quote with its marker further to the right than before", ">>- a\n>>\n  >  > b", "{quote}\n>\\- a\n>\n\u00a0\u00a0> b\n{quote}", [1, ">- a\n>\n  > b", "a quote in a quote"]);
+  reports("the markers of quotes, with and without spaces", "> a <x\n   >y>", "{quote}\na <x\ny>\n{quote}", [1, "<x\ny>", "HTML"]);
+});
+
 describe("images", () => {
   converts("alone", "![图](https://e.com/a.png)", "!https://e.com/a.png|alt=图!");
   approximates("in a paragraph, which goes on after it", "a **![x](https://e.com/i)** b\nc", "a\n\n!https://e.com/i|alt=x!\n\nb\nc", [1, "a **![x](https://e.com/i)** b\nc", "imageLine"]);
-  approximates("in a list", "- a\n  ![](https://e.com/i)\n  b\n  c\n- [ ] ![](https://e.com/i)", "* a\n!https://e.com/i!\nb \\\\ c\n* ☐\n!https://e.com/i!", [5, "- [ ] ![](https://e.com/i)", "checkbox"]);
+  approximates("in a list", "- a\n  ![](https://e.com/i)\n  b\n  c", "* a\n!https://e.com/i!\nb \\\\ c");
   approximates("in a table", "| a ![](https://e.com/i) b<br>c |\n| - |\n| ![](https://e.com/i) |", "||a\n!https://e.com/i!\nb \\\\ c||\n|!https://e.com/i!|", [1, "| a ![](https://e.com/i) b<br>c |", "imageLine"]);
   converts("in a quote", "> a\n> ![](https://e.com/i)", "{quote}\na\n\n!https://e.com/i!\n{quote}");
   converts("by reference", "![a][1]\n\n[1]: https://e.com/i", "!https://e.com/i|alt=a!");
@@ -194,7 +221,7 @@ describe("HTML", () => {
   converts("code and keys", "<kbd>Ctrl</kbd>+<kbd>C</kbd> <code>a_b &lt;c&gt;</code>", "{{{}Ctrl{}}}\\+{{{}C{}}} {{a_b <c>}}");
   reports("a tag alone", "a <b>b", "a <b>b", [1, "<b>", "HTML"]);
   reports("a tag that says more", "<b class=\"x\">a", "<b class=\"x\">a", [1, "<b class=\"x\">", "HTML"]);
-  reports("tags that cross", "<b>a<i>b</b>c</i>", "{*}a<i>b{*}c</i>", [1, "<i>", "HTML in bold"], [1, "</i>", "HTML"]);
+  reports("tags that cross", "<b>a<i>b</b>c</i>", "{*}a<i>b{*}c</i>", [1, "<i>", "HTML"], [1, "</i>", "HTML"]);
   reports("tags around blocks", "<b>\n\na\n\n</b>", "<b>\n\na\n\n</b>", [1, "<b>", "HTML"], [5, "</b>", "HTML"]);
   reports("higher than high", "2<sup>3<sup>4</sup></sup>", "2{^}3<sup>4</sup>{^}", [1, "<sup>4</sup>", "superscript in superscript"]);
   reports("code up high", "a<sup>`b`</sup>", "a{^}`b`{^}", [1, "`b`", "this code in superscript"]);
@@ -214,6 +241,10 @@ describe("blocks", () => {
   it("does not show a comment in what it reports either", () => {
     assert.equal(markdownToWiki("<!-- x --><p>y</p>").wiki, "<p>y</p>");
   });
+  it("does not show a comment either in what is left after something in it was left", () => {
+    // Wiki markup cannot go on after a nested list. ADF only has no table there.
+    assert.ok(!markdownToWiki("> - a\n>   - b\n>\n>   | <!-- x --> c |\n>   | - |").wiki.includes("x"));
+  });
   converts("paragraphs in a list", "- a\n\n  b\n- c", "* a\n\\\\\nb\n* c");
   converts("paragraphs in a list, after code", "- a\n  ```\n  x\n  ```\n  b\n  c\n\n  d\n- e", "* a\n{noformat}\nx\n{noformat}\nb \\\\ c \\\\  \\\\ d\n* e");
   it("can join lines, as GFM documents do", () => {
@@ -221,7 +252,6 @@ describe("blocks", () => {
   });
   converts("nested list", "1. a\n2. b\n   - c\n3. d", "# a\n# b\n#* c\n# d");
   converts("list with code", "1. run\n   ```sql\n   SELECT 1;\n   ```\n2. done", "# run\n{code:sql}\nSELECT 1;\n{code}\n# done");
-  approximates("task list", "- [x] a\n- [ ] b", "* ☑ a\n* ☐ b", [1, "- [x] a", "checkbox"], [2, "- [ ] b", "checkbox"]);
   it("gives the line of the item, not of its text", () => assert.deepEqual(unsupportedIn(markdownToWiki("a\n\n- [x]\n  [b](c)")).map(({ line }) => line), [4]));
   it("joins a numbered list that goes on after code, and says so", () => {
     const markdown = "1. a\n\n```\nx\n```\n\n2. b";
@@ -230,6 +260,8 @@ describe("blocks", () => {
   converts("quote", "> a **b**\n>\n> - c", "{quote}\na *b*\n\n* c\n{quote}");
   converts("rule", "a\n\n---\n\nb", "a\n\n----\n\n\nb");
   reports("a list that starts late", "2. a\n3. [x] b\n   - c\n4. d\n5.", "2. a\n3. \\[x\\] b\n   \\- c\n4. d\n5.", [1, "2. a\n3. [x] b\n   - c\n4. d\n5.", "a numbered list that starts at 2"]);
+  reports("a list that starts late, but not what is after it", "2. a\n\n```sh\nb\n```\n\n3. c\n\n**d**", "2. a\n\n{code:shell}\nb\n{code}\n\n3. c\n\n*d*", [1, "2. a", "a numbered list that starts at 2"], [7, "3. c", "a numbered list that starts at 3"]);
+  reports("a list that starts at 0, and not the one that goes on", "0. a\n\nb\n\n1. c", "0. a\n\nb\n\n# c", [1, "0. a", "a numbered list that starts at 0"]);
   reports("a loose list that starts late", "2. a\n\n   ```\n   b\n   ```\n\n3. c\n\n4. d", "2. a\n\\\\\n   ```\n   b\n   ```\n\\\\\n3. c\n\\\\\n4. d", [1, "2. a\n\n   ```\n   b\n   ```\n\n3. c\n\n4. d", "a numbered list that starts at 2"]);
   reports("a late start inside another list", "- a\n\n  3. b", "* a\n\\\\\n3. b", [3, "3. b", "a numbered list that starts at 3"]);
   reports("text after a nested list", "1. a\n   - b\n     - c\n\n   d\n2. e", "1. a\n   \\- b\n     \\- c\n\\\\\n   d\n2. e", [1, "1. a\n   - b\n     - c\n\n   d\n2. e", "this list item"]);
@@ -261,8 +293,18 @@ describe("tables", () => {
   converts("a pipe in text", table("x a\\|b"), "||A||B||\n|x a{color:#172b4d}|{color}b|c|");
 });
 
+it("leaves a list with a task in it as it is", () => {
+  const reason = "This library does not convert task lists";
+  const list = "- [x] a **b**\n- c\n  - [ ] [d](https://e.com/)";
+  assert.deepEqual(markdownToWiki(`**a**\n\n${list}`), {
+    wiki: "*a*\n\n\\- \\[x\\] a \\*\\*b\\*\\*\n\\- c\n\u00a0\u00a0\\- \\[ \\] \\[d\\](https{color}{color}://e.com/)", warnings: [{ kind: "unsupported", line: 3, source: list, reason }],
+  });
+  assert.deepEqual(markdownToWiki("- a\n  - [ ] b\n- **c**"), { wiki: "* a\n\\\\\n\\- \\[ \\] b\n* *c*", warnings: [{ kind: "unsupported", line: 2, source: "- [ ] b", reason }] });
+  assert.deepEqual(markdownToAdf("- [X] a").adf.content, [{ type: "paragraph", content: [{ type: "text", text: "- [X] a" }] }]);
+});
+
 it("reports everything in one list, in the order of the text", () => {
-  assert.deepEqual(markdownToWiki("- [x] a\n\n![b](b.png)\n\n- [ ] c").warnings.map(({ kind, line }) => [kind, line]), [["approximated", 1], ["unsupported", 3], ["approximated", 5]]);
+  assert.deepEqual(markdownToWiki("**`a`**\n\n![b](b.png)\n\n**`c`**").warnings.map(({ kind, line }) => [kind, line]), [["approximated", 1], ["unsupported", 3], ["approximated", 5]]);
 });
 
 it("leaves the blocks around what it reports alone", () => {
@@ -292,6 +334,8 @@ describe("time does not grow with the square of the length", () => {
   const LONG: Record<string, string> = {
     "spaces": `a${" ".repeat(200_000)}b`,
     "non-breaking spaces": `a${"\u00a0".repeat(200_000)}b`,
+    "empty lines in a wrong block": `- [x] a${"\n".repeat(100_000)}  b`,
+    "definitions in quotes in quotes": Array.from({ length: 700 }, (_, i) => `> > [b${i}]: d${i}.md\n\n[a][b${i}]\n\n`).join(""),
     "spaces in code": `\`a${" ".repeat(200_000)}b\``,
     "backslashes": "\\".repeat(250_000),
     "braces": "{".repeat(200_000),
@@ -348,12 +392,18 @@ describe("odd input", () => {
     assert.deepEqual(markdownToWiki("a\0"), { wiki: "a\ufffd", warnings: [] });
     assert.equal(markdownToWiki("<x y=\"\0\">").wiki, "<x y=\"\ufffd\">");
   });
+  it("shows half an emoji, as at the end of a text that was cut off, as GitHub does", () => {
+    const half = "😀"[0];
+    assert.deepEqual(markdownToWiki(`a ${half}`), { wiki: "a \ufffd", warnings: [] });
+    assert.deepEqual(markdownToAdf(`[a](${half})`).warnings.map(({ source }) => source), ["[a](\ufffd)"]);
+  });
   it("says what is wrong with a value of another type", () => {
     for (const value of [undefined, null, 5, {}, ["a"]]) {
       assert.throws(() => markdownToWiki(value as string), { name: "TypeError", message: /^The Markdown has to be a string, not (undefined|null|number|object)$/ });
       assert.throws(() => wikiToMarkdown(value as string), { name: "TypeError", message: /^The wiki markup has to be a string/ });
     }
     assert.throws(() => markdownToWiki("a", { newline: "lines" as "break" }), { name: "TypeError", message: /"break" or "space", not "lines"/ });
+    assert.throws(() => markdownToWiki("a", { newline: 1n as unknown as "break" }), { name: "TypeError", message: /"break" or "space", not "1"/ });
   });
 });
 
@@ -362,4 +412,10 @@ it("never loses text", () => {
   const shown = [...textOf(seenInJira(markdownToWiki(markdown).wiki))];
   let at = -1;
   for (const c of textOf(seenInMarkdown(markdown))) assert.notEqual((at = shown.indexOf(c, at + 1)), -1, c);
+});
+
+describe("names of macros in code, which Jira also finds in the braces of code", () => {
+  converts("in a list", "* `code`\n* `code`", "* {{{}code{}}}\n* {{{}code{}}}");
+  converts("in a table", "| `color` | `color` |\n| - | - |", "||{{{}color{}}}||{{{}color{}}}||");
+  converts("before a code block", "* `code:js`\n\n```js\na\n```\n\nb", "* {{{}code:js{}}}\n\n\n{code:javascript}\na\n{code}\n\nb");
 });

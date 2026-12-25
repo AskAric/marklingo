@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { adfToMarkdown, wikiToMarkdown } from "../src/index.ts";
-import type { AdfMark, AdfNode } from "../src/index.ts";
+import type { AdfDocument, AdfMark, AdfNode, Warning } from "../src/index.ts";
 
 const n = (type: string, attrs: Record<string, unknown> = {}, ...content: AdfNode[]): AdfNode => ({ type, attrs, content });
 const p = (...content: AdfNode[]) => n("paragraph", {}, ...content);
@@ -28,14 +28,15 @@ function becomes(name: string, nodes: AdfNode | AdfNode[], markdown: string, ...
 
 describe("blocks", () => {
   becomes("tasks", n("taskList", {}, n("taskItem", { state: "DONE" }, t("a")), n("taskList", {}, n("taskItem", { state: "TODO" }, t("b"))), n("taskItem", { state: "TODO" }, t("c", "strong"))), "- [x] a\n  - [ ] b\n- [ ] **c**");
-  becomes("a task without text", n("taskList", {}, n("taskItem", { state: "DONE" })), "- ☑", "approximated, : Markdown cannot show a checkbox without a text");
+  becomes("a task below one without text", n("bulletList", {}, li(n("taskList", {}, n("taskItem", { state: "TODO" }), n("taskList", {}, n("taskItem", { state: "DONE" }, t("a")))))), "- - \\[ ]\n    - [x] a", "approximated, : Markdown cannot show a checkbox without a text");
+  becomes("a task without text", n("taskList", {}, n("taskItem", { state: "DONE" })), "- \\[x]", "approximated, : Markdown cannot show a checkbox without a text");
   const open = (...content: AdfNode[]) => n("taskList", {}, n("taskItem", { state: "TODO" }, ...content));
-  becomes("a task in a quote, where GitHub knows none", n("blockquote", {}, open(t("a"))), "> - ☐ a", "approximated, a: Markdown cannot show a checkbox at this place");
-  becomes("a task in a panel", n("panel", { panelType: "info" }, open(t("a"))), "> - ☐ a", "approximated, a: Markdown cannot show a panel", "approximated, a: Markdown cannot show a checkbox at this place");
+  becomes("a task in a quote, where GitHub knows none", n("blockquote", {}, open(t("a"))), "> - \\[ ] a", "approximated, a: Markdown cannot show a checkbox at this place");
+  becomes("a task in a panel", n("panel", { panelType: "info" }, open(t("a"))), "> - \\[ ] a", "approximated, a: Markdown cannot show a panel", "approximated, a: Markdown cannot show a checkbox at this place");
   becomes("a checkbox in a quote, which is only a sign in Jira as well", n("blockquote", {}, n("bulletList", {}, li(p(t("☑ a"))))), "> - ☑ a");
-  becomes("a task right at the start of an item", n("bulletList", {}, li(open(t("a")))), "- - ☐ a", "approximated, a: Markdown cannot show a checkbox at this place");
-  becomes("an open task with [x] in its line, which GitHub takes for done", open(t("a [x]")), "- ☐ a \\[x]", "approximated, a [x]: Markdown cannot show a checkbox at this place");
-  becomes("an open task with a link that is only x", open(t("x", link("https://e.com/"))), "- ☐ [x](https://e.com/)", "approximated, x: Markdown cannot show a checkbox at this place");
+  becomes("a task right at the start of an item", n("bulletList", {}, li(open(t("a")))), "- - \\[ ] a", "approximated, a: Markdown cannot show a checkbox at this place");
+  becomes("an open task with [x] in its line, which GitHub takes for done", open(t("a [x]")), "- \\[ ] a \\[x]", "approximated, a [x]: Markdown cannot show a checkbox at this place");
+  becomes("an open task with a link that is only x", open(t("x", link("https://e.com/"))), "- \\[ ] [x](https://e.com/)", "approximated, x: Markdown cannot show a checkbox at this place");
   becomes("a done task with [x] in its line", n("taskList", {}, n("taskItem", { state: "DONE" }, t("a [x]"))), "- [x] a \\[x]");
   becomes("a checkbox with nothing next to it", n("bulletList", {}, li(p(t("☑ "), br, t("a")))), "- ☑\\\n  a");
   becomes("decisions", n("decisionList", {}, n("decisionItem", {}, t("a")), n("decisionItem", {}, t("b"))), "- a\n- b", "approximated, a\nb: Markdown cannot show decisions");
@@ -74,12 +75,14 @@ describe("lines", () => {
   const icons = { check_mark: "✅", cross_mark: "❌", info: "ℹ️", plus: "➕", minus: "➖", question: "❓", warning: "⚠️", flag_on: "🚩", flag_off: "🏳️", light_bulb_on: "💡", yellow_star: "⭐" };
   for (const [name, icon] of Object.entries(icons)) becomes(`the icon ${name}`, p(n("emoji", { shortName: `:${name}:`, text: `:${name}:` })), icon);
   becomes("icons of another color, and without an emoji", p(n("emoji", { shortName: ":red_star:" }), n("emoji", { shortName: ":light_bulb_off:" }), n("emoji", { shortName: ":bufo:", id: "1" })), "⭐💡:bufo:", "approximated, :red_star:: Markdown cannot show the colour of this icon", "approximated, :light_bulb_off:: Markdown cannot show the colour of this icon", "unsupported, :bufo:: Markdown cannot show this icon");
+  becomes("an icon with a name that every object has", p(n("emoji", { shortName: "constructor", text: "😀" })), "😀");
 });
 
 describe("addresses that are only text in Jira", () => {
   becomes("end before Chinese text", p(t("见 https://e.com/a，然后https://e.com/b。")), "见 <https://e.com/a>，然后https\\://e.com/b。", "approximated, https://e.com/a: Markdown makes a link of this address");
   becomes("next to each other", p(t("a@b.co---mailto:a@b.co")), "<a@b.co---mailto>:<a@b.co>", "approximated, a@b.co---mailto: Markdown makes a link of this address", "approximated, a@b.co: Markdown makes a link of this address");
   becomes("of mail that Markdown has no short form for", p(t("a@b_c.co "), t("a@d_e.co", link("mailto:a@d_e.co"))), "[a@b_c.co](mailto:a@b_c.co) [a@d_e.co](mailto:a@d_e.co)", "approximated, a@b_c.co: Markdown makes a link of this address");
+  becomes("of mail between < and >, in the text of another link", p(t("<1a@b.co>", link("https://e.com/")), t(" "), t("<a@b.co>", link("https://e.com/"))), "[\\<1a@b.co>](https://e.com/) [\\<a@b.co>](https://e.com/)");
   becomes("without a scheme, and of mail", p(t("www.e.com，a@b.co，c")), "[www.e.com](http://www.e.com)，<a@b.co>，c", "approximated, www.e.com: Markdown makes a link of this address", "approximated, a@b.co: Markdown makes a link of this address");
   becomes("stay text where no renderer links them", p(t("http://localhost:4000/a")), "http\\://localhost:4000/a");
   becomes("are links already", p(t("https://e.com/a", link("https://e.com/a")), t("，然后")), "<https://e.com/a>，然后");
@@ -88,6 +91,7 @@ describe("addresses that are only text in Jira", () => {
 describe("images and files", () => {
   const single = (attrs: Record<string, unknown>, ...content: AdfNode[]) => n("mediaSingle", attrs, ...content);
   becomes("an image with a link", single({ layout: "center" }, image({ alt: "a" }, link("https://e.com/"))), "[![a](https://e.com/i)](https://e.com/)");
+  becomes("a link around an image", { ...single({ layout: "center" }, image()), marks: [link("https://e.com/")] }, "[![](https://e.com/i)](https://e.com/)");
   becomes("the size of an image", single({ layout: "wrap-left", width: 50 }, image({ width: 300, height: 183 })), "![](https://e.com/i)", "approximated, https://e.com/i: Markdown cannot show the place of an image", "approximated, https://e.com/i: Markdown cannot show the size of an image");
   becomes("a caption", single({}, image(), n("caption", {}, t("a", "em"))), "![](https://e.com/i)\n\n*a*", "approximated, a: Markdown cannot show a caption");
   becomes("several images", n("mediaGroup", {}, image(), image({ url: "https://e.com/2" })), "![](https://e.com/i)\n\n![](https://e.com/2)");
@@ -102,10 +106,27 @@ describe("tables", () => {
   becomes("merged cells", table([n("tableHeader", { colspan: 2 }, p(t("a")))], [n("tableCell", { rowspan: 2 }, p(t("b"))), td(p(t("c")))], [td(p(t("d")))]), "| a |   |\n| - | - |\n| b | c |\n|   | d |", "approximated, a: Markdown cannot show merged cells", "approximated, b: Markdown cannot show merged cells");
   becomes("numbers, widths and colors", { ...table([n("tableHeader", { colwidth: [90], background: "#ffffff" }, p(t("a")))]), attrs: { isNumberColumnEnabled: true, layout: "default" } }, "| a |\n| - |", "approximated, a: Markdown cannot show the numbers of the rows", "approximated, a: Markdown cannot show the width of a column", "approximated, a: Markdown cannot show the colour of a cell");
   becomes("paragraphs in a cell", table([th(p(t("a")), p(t("b"), br, br, t("c")))]), "| a<br><br>b<br><br>c |\n| ------------------- |");
-  becomes("lists in a cell", table([th(p(t("a")), n("orderedList", { order: 2 }, li(p(t("b"))), li(p(t("c")), n("bulletList", {}, li(p(t("d"))))))), th(n("taskList", {}, n("taskItem", { state: "DONE" }, t("e"))))]), "| a<br>2. b<br>3. c<br>• d | • ☑ e |\n| ------------------------ | ----- |", "approximated, b\nc\nd: Markdown cannot show a list in a table", "approximated, d: Markdown cannot show a list in a table", "approximated, ☑ e: Markdown cannot show a list in a table");
+  becomes("lists in a cell", table([th(p(t("a")), n("orderedList", { order: 2 }, li(p(t("b"))), li(p(t("c")), n("bulletList", {}, li(p(t("d"))))))), th(n("taskList", {}, n("taskItem", { state: "DONE" }, t("e"))))]), "| a<br>2. b<br>3. c<br>• d | • \\[x] e |\n| ------------------------ | -------- |", "approximated, b\nc\nd: Markdown cannot show a list in a table", "approximated, d: Markdown cannot show a list in a table", "approximated, e: Markdown cannot show a list in a table");
   becomes("other blocks in a cell", table([th(n("codeBlock", {}, t("a\n\nb")), n("panel", { panelType: "note" }, p(t("c"))), n("rule"), table([td(p(t("d"))), td(p(t("e")))]))]), "| `a`<br><br>`b`<br>c<br>d<br>e |\n| ----------------------------- |", "approximated, c: Markdown cannot show a panel", "approximated, a b: Markdown cannot show a code block in a table", "approximated, c: Markdown cannot show a quote in a table", "unsupported, : Markdown cannot show a rule in a table", "approximated, d\ne: Markdown cannot show a table in a table");
-  becomes("code with a backslash before a bar", table([th(p(t("a\\|b", "code"), t("c|d", "code")))]), "| a\\\\\\|b`c\\|d` |\n| ------------ |", "approximated, a\\|b: Markdown cannot show \\| in code in a table");
+  becomes("code with a backslash before a bar", table([th(p(t("a\\|b", "code"), t(" "), t("c|d", "code")))]), "| a\\\\\\|b `c\\|d` |\n| ------------- |", "approximated, a\\|b: Markdown cannot show \\| in code in a table");
+  becomes("a backslash and a bar in two pieces of code next to each other", table([th(p(t("a\\", "code"), t("|b", "code", "strong")))]), "| a\\\\\\|b |\n| ------ |", "approximated, a\\|b: Markdown cannot show \\| in code in a table");
   becomes("a bar in an address", table([th(p(t("https://e.com/a|b", link("https://e.com/a|b"))))]), "| [https://e.com/a\\|b](https://e.com/a%7Cb) |\n| ----------------------------------------- |");
+});
+
+describe("line ends of every kind", () => {
+  becomes("in code", { type: "codeBlock", attrs: {}, content: [t("a\r\nb\rc")] }, "```\na\nb\nc\n```");
+  becomes("in a line of text, where they are spaces", p(t("a \r\n b\rc")), "a b c");
+  becomes("in the description of an image", n("mediaSingle", {}, image({ alt: "a\r\nb" })), "![a\nb](https://e.com/i)");
+});
+
+describe("a `&` in an address", () => {
+  becomes("after a sign that would make it an image", p(t("!"), t("http://e.co&p;1", link("http://e.co&p;1"))), "\\![http://e.co\\&p;1](http://e.co&amp;p;1)");
+  becomes("at the end, where it belongs to the address", p(t("https://e.com/a?b&")), "<https://e.com/a?b&>", "approximated, https://e.com/a?b&: Markdown makes a link of this address");
+  becomes("in what looks like an entity, spelled so that every renderer reads it", p(t("a", link("https://e.com/?a&lt;b"))), "[a](https://e.com/?a&amp;lt;b)");
+});
+
+it("a header with an image, a line break and a text", () => {
+  assert.equal(wikiToMarkdown("||!https://e.com/i!\\\\a|").markdown, "| ![](https://e.com/i)<br><br><br>a |\n| --------------------------------- |");
 });
 
 it("wiki markup that says the size of an image", () => {
@@ -117,10 +138,84 @@ it("two lists that start with a rule stay two", () => {
   assert.deepEqual(adfToMarkdown({ type: "doc", version: 1, content: [n("rule"), list, list] }), { markdown: "---\n\n- ___\n- a\n\n* ___\n* a", warnings: [] });
 });
 
+it("empty lists in each other below a list are no rule", () => {
+  const list = (...content: AdfNode[]) => n("bulletList", {}, li(...content));
+  assert.deepEqual(adfToMarkdown({ type: "doc", version: 1, content: [list(p(t("a"))), list(list(list(p())))] }), { markdown: "- a\n\n* - *", warnings: [] });
+});
+
 it("a task with paragraphs in it", () => {
   const task = (...content: AdfNode[]) => ({ type: "doc" as const, version: 1 as const, content: [n("taskList", {}, n("blockTaskItem", { state: "DONE" }, ...content))] });
   assert.deepEqual(adfToMarkdown(task(p(t("a")), p(t("b")))), { markdown: "- [x] a\n\n  b", warnings: [] });
   assert.deepEqual(adfToMarkdown(task(p())).warnings, [{ kind: "approximated", source: "", reason: "Markdown cannot show a checkbox without a text" }]);
+});
+
+it("tasks with nothing in them that Markdown has a text for", () => {
+  const extension = n("extension", { extensionType: "a", extensionKey: "b" });
+  const { markdown } = adfToMarkdown({ type: "doc", version: 1, content: [n("taskList", {}, n("blockTaskItem", { state: "DONE" }, extension), n("taskItem", { state: "TODO" }, n("placeholder", { text: "" })))] });
+  assert.equal(markdown, "- \\[x]\n- \\[ ]");
+});
+
+it("a task that starts with a macro, and one with small text", () => {
+  const extension = n("extension", { extensionType: "a", extensionKey: "b", text: "c" });
+  const small = { ...p(t("d")), marks: [{ type: "fontSize", attrs: { fontSize: "small" } }] };
+  const { markdown, warnings } = adfToMarkdown({ type: "doc", version: 1, content: [n("taskList", {}, n("blockTaskItem", { state: "DONE" }, extension, p(t("e", "strong"))), n("blockTaskItem", { state: "TODO" }, small), n("blockTaskItem", { state: "DONE" }, { type: "paragraph" }))] });
+  assert.equal(markdown, "- [x] c\n\n  **e**\n- [ ] d\n- \\[x]");
+  assert.deepEqual(warnings.map(({ reason }) => reason), ["Markdown cannot show a macro", "Markdown cannot show the size of a text", "Markdown cannot show a checkbox without a text"]);
+});
+
+it("marks that nobody sees", () => {
+  const marks = [{ type: "dataConsumer", attrs: { sources: ["1"] } }, { type: "fragment", attrs: { localId: "1" } }];
+  assert.deepEqual(adfToMarkdown({ type: "doc", version: 1, content: [{ ...table([th(p(t("a")))]), marks }, n("mediaSingle", {}, image({}, ...marks))] }), { markdown: "| a |\n| - |\n\n![](https://e.com/i)", warnings: [] });
+});
+
+it("what is null or not there at all", () => {
+  const bare = { type: "paragraph", attrs: null, marks: null, content: [{ type: "text", text: "a", marks: null }, { type: "mention" }] };
+  const convert = (adf: unknown) => adfToMarkdown(adf as AdfDocument);
+  assert.equal(convert({ type: "doc", version: 1, content: [bare, { type: "table", content: null }, { type: "mediaSingle" }] }).markdown.split("\n")[0], "a@");
+  assert.deepEqual(convert({ type: "doc", version: 1 }), { markdown: "", warnings: [] });
+  assert.deepEqual(convert({ type: "doc", version: 1, content: null }), { markdown: "", warnings: [] });
+});
+
+it("what a document only has for programs", () => {
+  const item = { type: "listItem", attrs: { __isDone: true } };
+  assert.deepEqual(adfToMarkdown({ type: "doc", version: 1, content: [n("bulletList", {}, item, n("listItem", {}, p(t("a"))))] }), { markdown: "-\n- a", warnings: [] });
+});
+
+it("a table with a short header row", () => assert.deepEqual(adfToMarkdown({ type: "doc", version: 1, content: [table([th(p(t("a")))], [td(p(t("b"))), td(p(t("c")))])] }), { markdown: "| a |   |\n| - | - |\n| b | c |", warnings: [] }));
+it("a table with an empty row", () => assert.deepEqual(adfToMarkdown({ type: "doc", version: 1, content: [table([th(p(t("a")))], [])] }), { markdown: "| a |\n| - |\n|   |", warnings: [] }));
+
+describe("a table with very many empty cells comes as its text", () => {
+  const large = "Markdown cannot show a table with this many empty cells";
+  const reasons = ({ warnings }: { warnings: Warning[] }) => warnings.map(({ reason }) => reason);
+  const wide = (width: number) => ({ type: "tableHeader", attrs: { colspan: width }, content: [p(t("a"))] });
+  it("a merged cell", () => {
+    const result = adfToMarkdown({ type: "doc", version: 1, content: [table([wide(1e9)])] });
+    assert.equal(result.markdown, "a");
+    assert.deepEqual(reasons(result), ["Markdown cannot show merged cells", large]);
+  });
+  it("a merged cell over other rows", () => assert.equal(adfToMarkdown({ type: "doc", version: 1, content: [table([wide(1000)], ...Array.from({ length: 40 }, () => [td(p())]))] }).markdown, "a"));
+  it("short rows in wiki markup", () => {
+    const result = wikiToMarkdown(`${"||b".repeat(1000)}||\n${"|c|\n".repeat(1000)}`);
+    assert.equal(result.markdown.replaceAll("\n\n", ""), "b".repeat(1000) + "c".repeat(1000));
+    assert.deepEqual(reasons(result), [large]);
+  });
+  it("just not too many", () => assert.deepEqual(reasons(adfToMarkdown({ type: "doc", version: 1, content: [table([wide(0x8001)])] })), ["Markdown cannot show merged cells"]));
+});
+
+it("tasks nested 100 deep do not take long", () => {
+  const task = n("taskItem", { state: "DONE" }, t("a"));
+  let list = n("taskList", {}, task);
+  for (let i = 1; i < 100; i++) list = n("taskList", {}, task, list);
+  const start = performance.now();
+  const { markdown, warnings } = adfToMarkdown({ type: "doc", version: 1, content: [list] });
+  assert.ok(performance.now() - start < 3_000);
+  assert.deepEqual([markdown.match(/- \[x\] a/g)?.length, warnings], [100, []]);
+});
+
+it("30,000 spaces do not take long", () => {
+  const start = performance.now();
+  adfToMarkdown({ type: "doc", version: 1, content: [p(t(" ".repeat(30_000))), p(t(`a${" ".repeat(30_000)}b`))] });
+  assert.ok(performance.now() - start < 1_500);
 });
 
 it("a link in wiki markup that leads nowhere", () => {

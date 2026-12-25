@@ -5,14 +5,15 @@ import { parseMarkdown, plainLines } from "../src/gfm/parse.ts";
 import type { Check } from "./check.ts";
 import { cmark } from "./cmark.ts";
 import type { CmarkNode } from "./cmark.ts";
-import { addresses as addressesOf, codes, DOCUMENTS, documents, EMPHASIS, gaps, linked, lines, longTexts, MARKDOWN, NARROW, neighbours, RARE, shortLines, sources, tasks, texts, WIDE } from "./domains.ts";
+import { specification } from "./corpus.ts";
+import { A_LOT, addresses as addressesOf, codes, DOCUMENTS, documents, EMPHASIS, gaps, linked, lines, longTexts, MARKDOWN, mixedMarkdown, NARROW, neighbours, RARE, shortLines, sources, tasks, texts, WIDE } from "./domains.ts";
 import { GAPS } from "./gaps.ts";
 
 /** "known" is different, but only as `why` says. */
 export type Verdict = "same" | "known" | "different";
 
 export function reference(markdown: string, read: (markdown: string) => Root): { verdict: Verdict; why?: string; ours?: string; theirs?: string } {
-  const [ours, theirs] = [plainTree(read(markdown)), cmark(markdown).flatMap(plainNode)].map(one => JSON.stringify(joined(one)));
+  const [ours, theirs] = [plainTree(read(markdown)), cmark(markdown).flatMap(one => plainNode(one, true))].map(one => JSON.stringify(joined(one)));
   if (ours === theirs) return { verdict: "same" };
   const known = GAPS.filter(({ signs }) => signs.test(plainLines(markdown)));
   return known.length > 0 ? { verdict: "known", why: known.map(({ what }) => what).join("; "), ours, theirs } : { verdict: "different", ours, theirs };
@@ -39,6 +40,7 @@ export const READING: Check[] = [
     wrong: input => (reference(input, parseMarkdown).verdict === "known" ? undefined : "is no difference any more"),
   },
   check("examples", () => ({ size: DOCUMENTS.length, at: index => DOCUMENTS[index] })),
+  check("the examples of the specification", specification),
   check("rare inputs", () => ({ size: RARE.length, at: index => RARE[index] })),
   ...up(4).map(n => check(`${n} of ${MARKDOWN.length} pieces of Markdown`, () => sources(MARKDOWN, n), n > 3)),
   ...up(3).map(n => check(`text of ${n} of ${WIDE.length} characters, everywhere`, () => texts(WIDE, n), n > 2)),
@@ -53,6 +55,8 @@ export const READING: Check[] = [
   check("everything that makes a task", tasks),
   check("long texts", () => longTexts(100_000)),
   check("many long texts", () => longTexts(2_000_000), true),
+  check("Markdown by chance", () => mixedMarkdown(100_000)),
+  check("a lot of Markdown by chance", A_LOT, true),
   check("two blocks next to each other, indented in every way", neighbours),
   check("what Jira lacks, two of it next to each other, everywhere", gaps),
 ];
@@ -77,6 +81,8 @@ function joined(nodes: Plain[]): Plain[] {
   for (const one of nodes) {
     const last = out.at(-1);
     if (typeof one === "string" && typeof last === "string") out[out.length - 1] = last + one;
+    // Nobody sees the spaces after a line break.
+    else if (typeof one === "string" && last?.[0] === "break") out.push(one.replace(/^[ \t]+/, ""));
     else out.push(one);
   }
   return out.filter(one => one !== "");
@@ -94,10 +100,10 @@ const NAMES: Record<string, string> = {
 };
 
 /** The plain form of what GitHub reads. */
-function plainNode(one: CmarkNode): Plain[] {
+function plainNode(one: CmarkNode, isAtTop = false): Plain[] {
   if (typeof one === "string") return [one];
   const [type, says, children] = one;
-  const inside = children.flatMap(plainNode);
+  const inside = children.flatMap(child => plainNode(child));
   switch (type) {
     case "softbreak":
       return ["\n"];
@@ -106,7 +112,8 @@ function plainNode(one: CmarkNode): Plain[] {
     case "html_block":
       return [node("html", [withoutEmptyEnd(says[0])])];
     case "image":
-      return [to("image", [...says, children.map(textOf).join("")])];
+      // A line end that is spelled by its number stays one there, and looks like a space.
+      return [to("image", [...says, children.map(textOf).join("").replaceAll("\n", " ")])];
     case "link":
       return [to("link", says, inside)];
     case "paragraph":
@@ -115,14 +122,14 @@ function plainNode(one: CmarkNode): Plain[] {
       return [node("listItem", says, inside)];
     case "<unknown>":
       // cmark-gfm has no name for the types of footnotes. Those that are used come last, in the order in which they are used.
-      return [children.length > 0 ? node("footnoteDefinition", [], inside) : node("footnoteReference", says)];
+      return [isAtTop ? node("footnoteDefinition", [], inside) : node("footnoteReference", says)];
     default:
       return [node(NAMES[type] ?? type, says, inside)];
   }
 }
 
 /** The description of an image: S_render_node() in html.c. */
-const textOf = (one: CmarkNode): string => (typeof one === "string" ? one : one[0].endsWith("break") ? " " : one[0] === "code" || one[0] === "html_inline" ? one[1][0] : one[2].map(textOf).join(""));
+export const textOf = (one: CmarkNode): string => (typeof one === "string" ? one : one[0].endsWith("break") ? " " : one[0] === "code" || one[0] === "html_inline" ? one[1][0] : one[2].map(textOf).join(""));
 
 /** The plain form of what our parser reads. `spread` is not in it, which nothing here reads. */
 function plainTree(root: Root): Plain[] {
@@ -133,7 +140,9 @@ function plainTree(root: Root): Plain[] {
     if (one.type === "definition" && !definitions.has(one.identifier)) definitions.set(one.identifier, one);
     if (one.type === "footnoteDefinition" && !footnotes.has(one.identifier)) footnotes.set(one.identifier, one);
     if (one.type === "footnoteReference" && !calls.includes(one.identifier)) calls.push(one.identifier);
-    if ("children" in one) one.children.forEach(collect);
+    // GitHub ignores the cells that the header does not have, and the footnotes in them.
+    if (one.type === "table") for (const { children } of one.children) children.slice(0, one.children[0].children.length).forEach(collect);
+    else if ("children" in one) one.children.forEach(collect);
   };
   collect(root);
   const inside = (nodes: Nodes[]) => nodes.flatMap(plain);

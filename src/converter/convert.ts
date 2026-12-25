@@ -8,7 +8,8 @@ import { Checker } from "../validator/checker.ts";
 import type { Reading, Target } from "../validator/checker.ts";
 import { keepsAll } from "../validator/kept.ts";
 import { approximatedIn, inAnotherWay, joinedIn } from "./approximated.ts";
-import { describe } from "./reasons.ts";
+import { onItsOwn } from "./culprits.ts";
+import { whyLeft } from "./reasons.ts";
 import { asCode, repair } from "./repair.ts";
 import type { Left } from "./repair.ts";
 import { Proof } from "./report.ts";
@@ -30,7 +31,7 @@ export function convert<Output>(markdown: string, target: Target<Output>, newlin
 /** For callers without types. Anything else would fail somewhere inside, or be taken for something it is not. */
 function expectInput(markdown: unknown, newline: unknown) {
   if (typeof markdown !== "string") throw new TypeError(`The Markdown has to be a string, not ${markdown === null ? "null" : typeof markdown}`);
-  if (newline !== "break" && newline !== "space") throw new TypeError(`"newline" has to be "break" or "space", not ${JSON.stringify(newline)}`);
+  if (newline !== "break" && newline !== "space") throw new TypeError(`"newline" has to be "break" or "space", not "${String(newline)}"`);
 }
 
 export function convertDocument<Output>(source: Source, checker: Checker<Output>): Report<Output> {
@@ -41,8 +42,8 @@ export function convertDocument<Output>(source: Source, checker: Checker<Output>
     return { proof, unsupported: [], approximated: [first, ...others] };
   }
   const { root, reading, left } = repair(source, checker);
-  const nothing = whole(source, `Jira cannot show ${describe(source.root, [])}`);
-  const found = inOrder(left.map(one => cannotShow(source, one)), ({ line, source }) => [line, source]);
+  const nothing = whole(source, whyLeft(source.root, []));
+  const found = inOrder(left.map(one => cannotShow(source, checker, one)), ({ line, source }) => [line, source]);
   if (!reading) return leaveWhole(source, checker, [nothing, ...found]);
   // Only a mistake in this library can do this. The text itself is still right.
   if (!keepsAll(source, reading.shown)) return leaveWhole(source, checker, [whole(source, "This library would lose some of this text")]);
@@ -63,8 +64,9 @@ const approximatedOf = <Output>(source: Source, checker: Checker<Output>, root: 
 
 const whole = (text: Text, reason: string): Found => ({ line: 1, source: text.markdown, reason });
 
-const cannotShow = (text: Text, { node, why }: Left): Found =>
-  ({ line: text.lineOf(node), source: text.of(node), reason: `Jira cannot show ${describe(why.node, why.inside)}` });
+/** The place is only to blame if there is a better one. */
+const cannotShow = <Output>(text: Text, checker: Checker<Output>, { node, why }: Left): Found =>
+  ({ line: text.lineOf(node), source: text.of(node), reason: whyLeft(why.node, checker.holds(onItsOwn(why.node)) ? why.inside : []) });
 
 /** In the order of the text, and only the first one of those that say the same. */
 function inOrder(all: Found[], says = ({ line, source, reason }: Found): unknown[] => [line, source, reason]): Found[] {

@@ -15,6 +15,12 @@ const { exports, dependencies } = JSON.parse(readFileSync(join(repository, "pack
 // Started by `npm publish --dry-run`, npm would pass that on, and nothing would be packed here.
 const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^npm_/i.test(name)));
 
+/**
+ * What reads Markdown. The converter and the comparison both believe it, so nobody would notice in a call that a new version
+ * reads something in another way. It is only right as `npm run verify` has compared it with cmark-gfm: with this version.
+ */
+const READERS = ["mdast-util-from-markdown", "mdast-util-gfm", "micromark-core-commonmark", "micromark-extension-gfm"];
+
 /** Runs a program, and fails with everything it said. */
 function run(program: string, args: string[], cwd: string): string {
   const { status, error, stdout, stderr } = spawnSync(program, args, { cwd, env, encoding: "utf8" });
@@ -26,6 +32,11 @@ const USE_JS = `
 import { adfToMarkdown, markdownToAdf, markdownToWiki, wikiToAdf, wikiToMarkdown } from "marklingo";
 const { adf } = markdownToAdf("**a** b");
 console.log(JSON.stringify([markdownToWiki("**a** b").wiki, adf, adfToMarkdown(adf).markdown, wikiToAdf("*a* b").adf, wikiToMarkdown("*a* b").markdown]));
+`;
+
+const USE_CJS = `
+const { markdownToWiki } = require("marklingo");
+console.log(markdownToWiki("**a** b").wiki);
 `;
 
 // Where a type is missing it is \`any\`, which would hide everything: then there is no error where one is expected.
@@ -57,6 +68,8 @@ describe("the package", () => {
   let folder: string;
   let user: string;
   let unpacked: string;
+  /** Every file in its dist/. */
+  const built = () => readdirSync(join(unpacked, "dist"), { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(({ parentPath, name }) => join(parentPath, name));
 
   before(() => {
     folder = mkdtempSync(join(realpathSync(tmpdir()), "marklingo-"));
@@ -84,14 +97,28 @@ describe("the package", () => {
     }
     writeFileSync(join(user, "package.json"), JSON.stringify({ type: "module" }));
     writeFileSync(join(user, "use.js"), USE_JS);
+    writeFileSync(join(user, "use.cjs"), USE_CJS);
     writeFileSync(join(user, "use.ts"), USE_TS);
   });
   after(() => rmSync(folder, { recursive: true, force: true }));
 
   it("holds dist, LICENSE, README.md and package.json, and nothing else", () => {
     assert.deepEqual(readdirSync(join(folder, "package")).sort(), ["LICENSE", "README.md", "dist", "package.json"]);
-    const built = readdirSync(join(folder, "package", "dist"), { recursive: true, withFileTypes: true }).filter(entry => entry.isFile());
-    assert.deepEqual(built.map(({ name }) => name).filter(name => !/\.(js|d\.ts)$/.test(name)), []);
+    assert.deepEqual(built().filter(file => !/\.(js|d\.ts)$/.test(file)), []);
+  });
+
+  it("depends on what it imports, and on nothing else", () => {
+    const imports = built().flatMap(file => Array.from(readFileSync(file, "utf8").matchAll(/ from "([^."][^"]*)"/g), ([, name]) => name));
+    // The types of mdast are all there is of it.
+    assert.deepEqual([...new Set(imports)].map(name => (name === "mdast" ? "@types/mdast" : name)).sort(), Object.keys(dependencies).sort());
+  });
+
+  it("wants the versions it was tested with, or newer ones, but no newer ones of what reads Markdown", () => {
+    const wanted = Object.keys(dependencies).map(name => {
+      const { version } = JSON.parse(readFileSync(join(installed, name, "package.json"), "utf8"));
+      return [name, READERS.includes(name) ? version : `^${version}`];
+    });
+    assert.deepEqual(dependencies, Object.fromEntries(wanted));
   });
 
   it("has every file its exports name", () => {
@@ -100,11 +127,25 @@ describe("the package", () => {
     assert.deepEqual(paths.filter(path => !existsSync(join(unpacked, path))), []);
   });
 
-  it("runs from plain JavaScript", () => {
+  it("runs from plain JavaScript, where it may do nothing but read files", () => {
     const paragraph = [{ type: "paragraph", content: [{ type: "text", text: "a", marks: [{ type: "strong" }] }, { type: "text", text: " b" }] }];
     const adf = { type: "doc", version: 1, content: paragraph };
-    assert.deepEqual(JSON.parse(run(process.execPath, ["use.js"], user)), ["*a* b", adf, "**a** b", adf, "**a** b"]);
+    assert.deepEqual(JSON.parse(run(process.execPath, ["--permission", "--allow-fs-read=*", "--disallow-code-generation-from-strings", "use.js"], user)), ["*a* b", adf, "**a** b", adf, "**a** b"]);
   });
+
+  it("does not load prosemirror-view, as the docs say", () => {
+    const load = `import Module, { registerHooks } from "node:module";
+      const loaded = [];
+      registerHooks({ load: (url, context, next) => (loaded.push(url), next(url, context)) });
+      const { markdownToAdf, wikiToMarkdown } = await import("marklingo");
+      console.log(JSON.stringify(markdownToAdf("- **a**\\n\\n![](http://e.com/i)").adf), wikiToMarkdown("{panel}a{panel}").markdown);
+      const all = [...loaded, ...Object.keys(Module._cache)];
+      console.log(["prosemirror-model", "prosemirror-view"].map(name => all.some(path => path.includes(\`/\${name}/\`))).join());`;
+    writeFileSync(join(user, "loaded.js"), load);
+    assert.match(run(process.execPath, ["loaded.js"], user), /\ntrue,false\n$/);
+  });
+
+  it("runs from CommonJS", () => assert.equal(run(process.execPath, ["use.cjs"], user), "*a* b\n"));
 
   for (const [module, moduleResolution] of [["nodenext", "nodenext"], ["preserve", "bundler"]]) {
     it(`has types for strict TypeScript, moduleResolution ${moduleResolution}`, () => {

@@ -1,5 +1,5 @@
 // Bare addresses in a text from Jira. GFM renderers make a link of them, however they are escaped.
-import type { Link, Paragraph, Text } from "mdast";
+import type { Link, Paragraph, PhrasingContent, Text } from "mdast";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { mailIn } from "./addresses.ts";
 
@@ -7,6 +7,10 @@ const findAddresses = gfmFromMarkdown().flatMap(extension => extension.transform
 
 /** What an address in wiki markup consists of. In GFM, it is all up to the next space. */
 const JIRA_ADDRESS = /^[\w?!~^/\\#$%&'()*+,\-.:;<=@]*/;
+
+/** Not the start of `&amp;`, which GitHub takes off the end. */
+const ANDS = /^&+(?!#?\w+;)/;
+const isWeb = (node: PhrasingContent | undefined) => node?.type === "link" && /^https?:/i.test(node.url);
 
 export type Piece = { value: string; href?: string };
 
@@ -28,10 +32,12 @@ function asMdast(text: string): Piece[] | undefined {
   const line: Paragraph = { type: "paragraph", children: [{ type: "text", value: text }] };
   for (const find of findAddresses) find({ type: "root", children: [line] });
   if (line.children.every(child => child.type === "text")) return undefined;
-  return line.children.flatMap((child): Piece[] => {
-    if (child.type === "text") return [{ value: child.value }];
-    const { url: href, children } = child as Link;
-    const { value } = children[0] as Text;
+  return line.children.flatMap((child, i): Piece[] => {
+    // On GitHub and in Jira, a `&` at the end is a part of the address. For mdast it is none.
+    if (child.type === "text") return [{ value: isWeb(line.children[i - 1]) ? child.value.replace(ANDS, "") : child.value }];
+    const next = line.children[i + 1];
+    const and = isWeb(child) && next?.type === "text" ? (ANDS.exec(next.value)?.[0] ?? "") : "";
+    const [href, value] = [(child as Link).url, ((child as Link).children[0] as Text).value].map(part => part + and);
     const [address] = JIRA_ADDRESS.exec(value)!;
     return address === value ? [{ value, href }] : [{ value: address }, { value: value.slice(address.length) }];
   });

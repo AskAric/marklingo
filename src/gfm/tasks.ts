@@ -2,24 +2,16 @@
 //   - Only one marker of a list may stand before `[x]`, so there is no task in a quote, or in `- - [x] a`.
 //   - `[x]` anywhere in that line means that the task is done, as in `- [ ] a [x]`.
 import type { Extension as FromMarkdown } from "mdast-util-from-markdown";
-import { content } from "micromark-core-commonmark";
-import { gfm } from "micromark-extension-gfm";
-import type { Code, Construct, Extension } from "micromark-util-types";
-
-declare module "micromark-util-types" {
-  interface TokenTypeMap {
-    taskMarker: "taskMarker";
-  }
-}
+import type { Construct, Extension } from "micromark-util-types";
+import type { Tables } from "./tables.ts";
+import { isLineEnd, take, takeSpaces } from "./take.ts";
 
 const LINE = /^[ \t]*(?:[-+*]|\d+.)[ \t]+\[[ xX]\][ \t\v\f]/;
 /** What makes a task a done one, wherever it is in the line. */
 export const DONE = /\[[xX]\]/;
 
-const TABLE = gfm().flow!.null!;
-
 /** For the parser, and for what makes a tree of it. `source` is the whole Markdown. */
-export function tasks(source: string): { syntax: Extension; tree: FromMarkdown } {
+export function tasks(source: string, { table, paragraph }: Tables): { syntax: Extension; tree: FromMarkdown } {
   const lineAt = (offset: number) => {
     const start = source.lastIndexOf("\n", offset - 1) + 1;
     const end = source.indexOf("\n", offset);
@@ -29,37 +21,14 @@ export function tasks(source: string): { syntax: Extension; tree: FromMarkdown }
     tokenize(effects, ok, nok) {
       const { before, line } = lineAt(this.now().offset);
       // Up to the space after the marker.
-      const isTask = LINE.exec(line)?.[0].length === before + 4;
-      return code => {
-        if (!isTask) return nok(code);
-        effects.enter("taskMarker");
-        effects.consume(code);
-        return sign;
-      };
-      function sign(code: Code) {
-        effects.consume(code);
-        return end;
-      }
-      function end(code: Code) {
-        effects.consume(code);
-        effects.exit("taskMarker");
-        effects.enter("linePrefix");
-        return space;
-      }
-      function space(code: Code) {
-        // A space, a tab, and what a tab stands for.
-        if (code === 32 || code === -2 || code === -1) {
-          effects.consume(code);
-          return space;
-        }
-        effects.exit("linePrefix");
-        // What is left is a table or the text of a paragraph, also `# a`.
-        return code === null || code < -2 ? ok(code) : effects.attempt(TABLE, ok, effects.attempt(content, ok, nok))(code);
-      }
+      if (LINE.exec(line)?.[0].length !== before + 4) return nok;
+      // What is left is a table or the text of a paragraph, also `# a`.
+      const text = effects.attempt(table, ok, effects.attempt(paragraph, ok));
+      return take(effects, ["taskMarker", 3], takeSpaces(effects, () => code => (isLineEnd(code) ? ok : text)(code)));
     },
   };
   return {
-    syntax: { flow: { ["[".charCodeAt(0)]: task }, disable: { null: ["tasklistCheck"] } },
+    syntax: { flow: { ["[".charCodeAt(0)]: task } },
     tree: {
       enter: {
         taskMarker(token) {
