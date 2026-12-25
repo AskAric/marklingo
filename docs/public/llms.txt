@@ -152,7 +152,7 @@ Every function throws a `TypeError` if its Markdown or wiki markup is not a stri
 ## Pages
 
 - [Getting started](getting-started.html): install, convert, and what to do with the result. The library never connects to Jira. In the repository it is docs/getting-started.md.
-- [Correctness](correctness.html): why an empty list of warnings can be relied on. In the repository it is docs/correctness.md.
+- [Correctness](correctness.html): how marklingo checks every result. In the repository it is docs/correctness.md.
 - [Compatibility](compatibility/index.html): what works in both directions. In the repository it is docs/compatibility/index.md.
 - [Compatibility: Markdown to Jira](compatibility/markdown-to-jira.html): what Jira shows for each feature of Markdown. In the repository it is docs/compatibility/markdown-to-jira.md.
 - [Compatibility: Jira to Markdown](compatibility/jira-to-markdown.html): what Markdown cannot hold of a Jira comment. In the repository it is docs/compatibility/jira-to-markdown.md.

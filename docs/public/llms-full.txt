@@ -154,7 +154,7 @@ Every function throws a `TypeError` if its Markdown or wiki markup is not a stri
 ## Pages
 
 - [Getting started](#getting-started): install, convert, and what to do with the result. The library never connects to Jira. In the repository it is docs/getting-started.md.
-- [Correctness](#correctness): why an empty list of warnings can be relied on. In the repository it is docs/correctness.md.
+- [Correctness](#correctness): how marklingo checks every result. In the repository it is docs/correctness.md.
 - [Compatibility](#compatibility): what works in both directions. In the repository it is docs/compatibility/index.md.
 - [Compatibility: Markdown to Jira](#markdown-to-jira): what Jira shows for each feature of Markdown. In the repository it is docs/compatibility/markdown-to-jira.md.
 - [Compatibility: Jira to Markdown](#jira-to-markdown): what Markdown cannot hold of a Jira comment. In the repository it is docs/compatibility/jira-to-markdown.md.
@@ -387,7 +387,7 @@ cannot tell you which.
 So every check needs a second source that does not depend on the code that is checked. If the code has a mistake, the second source
 very probably does not have the same mistake. Then the answers are different, and we notice:
 
-| Mistake | Why a check is needed | Check |
+| Mistake | What would happen without a check | Check |
 | --- | --- | --- |
 | **Lost text:** the conversion loses a word, and the comparison does not notice | The word would be missing in Jira, and you would get no warning | Completeness check: on the way to Jira, marklingo looks for every letter and number of your text in the result, in the same order |
 | **Wrong reading:** [micromark](#the-libraries) does not see that `**wait**` is bold | GitHub would show bold text, and Jira would not. You would get no warning, because the converter and the comparison rely on micromark. | micromark and GitHub's own [cmark-gfm](#the-libraries) read the same 1.3 million inputs. The answers have to be equal, apart from [28 rare cases](#rare-cases-that-read-differently-on-github). |
@@ -465,8 +465,8 @@ only `>` is empty. It only separates the heading from the paragraph.
 | First | Heading: Later | Paragraph: **LATER** | Not valid. A quote cannot hold a heading. |
 | Second | Paragraph: Then **wait**. | Paragraph: Then **wait**. | Paragraph: Then **wait**. |
 
-Why is the heading a paragraph in bold capitals in v2? That is how editor-wikimarkup-transformer reads a heading in a quote. For the
-wiki markup above, the library returns this ADF:
+In v2, the heading is a paragraph in bold capitals, because editor-wikimarkup-transformer reads a heading in a quote like that. For
+the wiki markup above, the library returns this ADF:
 
 ```text
 {"type":"blockquote","content":[
@@ -564,6 +564,25 @@ In every direction, marklingo reads your text and the result, and compares them.
 If marklingo converts a block of a Jira comment to Markdown and the block goes wrong, you get the text of the block without
 formatting, and a warning.
 
+### The checks of the ADF
+
+Two official libraries of Atlassian check the ADF. adf-schema refuses mistakes that adf-utils accepts, and adf-utils refuses
+mistakes that adf-schema accepts:
+
+| Mistake in the ADF | adf-schema | adf-utils |
+| --- | --- | --- |
+| A heading in a quote | Refused | Refused |
+| A heading of level 9 | **Accepted** | Refused |
+| An image without an address | **Accepted** | Refused |
+| A letter that is subscript and superscript | Refused | **Accepted** |
+
+marklingo checks all ADF that it writes with adf-schema and adf-utils. ProseMirror, the library that Atlassian's editor is built
+with, applies the rules of adf-schema.
+
+`wikiToAdf` does not compare your wiki markup with the ADF, so these checks matter most there. For example, wiki markup can contain
+ADF between two `{adf}`. If a letter in this ADF is subscript and superscript, adf-schema refuses the ADF. Then you get the whole
+comment as text, and a warning.
+
 ## Offline verification
 
 Before every release, the online verification has to come to the same answers as cmark-gfm and as a second comparison. The second
@@ -585,7 +604,7 @@ unlikely, because we wrote them separately, but it is possible.
 In the first four rows, every difference has to be in `warnings`. micromark with our changes may differ from cmark-gfm in
 [28 rare cases](#rare-cases-that-read-differently-on-github), and nowhere else.
 
-### Why the second program has a format of its own
+### The format of the second program
 
 The first program is the comparison that runs in every call. The second program is the second comparison, which only we run.
 

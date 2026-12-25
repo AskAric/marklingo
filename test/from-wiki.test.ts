@@ -68,6 +68,8 @@ describe("wiki markup in ADF", () => {
     // Behind a link that is safe.
     adf(p({ type: "inlineCard", attrs: { url: "javascript:x" }, marks: [link] })),
     adf({ type: "mediaSingle", attrs: { layout: "center" }, content: [{ type: "media", attrs: { type: "external", url: "javascript:x" }, marks: [link] }] }),
+    // Only the editor refuses this one, and nothing is compared here. Atlassian's validator lets it pass.
+    adf(p({ type: "text", text: "a", marks: ["sub", "sup"].map(type => ({ type: "subsup", attrs: { type } })) })),
     // Attributes with a value that ADF does not have.
     ...[9, "x"].map(level => adf({ type: "heading", attrs: { level }, content: [{ type: "text", text: "a" }] })),
     adf({ type: "panel", attrs: { panelType: "x" }, content: [p({ type: "text", text: "a" })] }),
